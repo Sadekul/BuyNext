@@ -25,9 +25,9 @@ export default defineConfig([
       },
     },
   },
-  // Server-side code: the sign-in service, its host adapters, and build config run on Node.
+  // Server-side code: the sign-in service, its host adapters, build config and helper scripts run on Node.
   {
-    files: ['server/**/*.js', 'api/**/*.js', 'netlify/**/*.mjs', 'vite.config.js'],
+    files: ['server/**/*.js', 'api/**/*.js', 'netlify/**/*.mjs', 'scripts/**/*.{js,mjs}', 'vite.config.js'],
     languageOptions: { globals: globals.node },
   },
 ])

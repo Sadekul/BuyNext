@@ -522,6 +522,18 @@ Chosen by the owner ("Edit reviews (Recommended)"); contract with proposed answe
 
 Checks: backend 746 (16 new; Pint clean); frontend 1,264 unit tests (33 new); admin 323 (4 new); browser checks on the dev server: 2,549 passed and 1 failed (E6), then my-reviews alone 88/88 (after E7); the new `edit-reviews` suite 88/88 alone and in the full run; on the production build 2,541 passed and 1 failed (E8), then my-reviews alone 88/88 with the fix, so 2,543 checks passed on the production build.
 
+## Bangla wording review: the spreadsheet (README B29) — 2026-11-29
+
+The next step the owner asked for ("you should start next steps", after "Bangla wording review" was recommended). Nothing in the store changes: a spreadsheet and a script so the owner, a native speaker, can correct Claude's Bangla drafts safely.
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| L1 | Medium | About 2,030 Bangla texts live in 13 JSON files (11 storefront files, the server's messages, the emails and PDFs); reviewing them file by file, or retyping corrections by hand, invites mistakes: a lost `{{count}}` shows "{{count}}" to shoppers, a lost `<signin>` tag loses a link | `frontend/scripts/bangla-review.mjs`: `export` writes one spreadsheet (English, Bangla, an empty *correction* column, by area; UTF-8 with the mark Excel needs), `apply` copies corrections back, refusing any row that doesn't keep exactly today's variables and tags, unknown or removed texts, and reporting corrections typed into the wrong column; `--dry-run` shows the changes first |
+| L3 | Test | The account deletion unit test failed now and then in full runs (once in phase 23, once here), never alone (5/5): it read the sign-in cookie and the saved session the moment the goodbye heading showed, but signing out finishes a moment later | It waits for both to be gone (as strict as before); full runs 1,272/1,272 three times |
+| L2 | Check | Do today's Bangla texts keep their English's variables and link tags? | An audit of all 2,030 found none missing or renamed (101 write a number as `{{count, number}}` on purpose, for Bangla digits) |
+
+Checks: 8 new unit tests (on a temporary copy, never the real files: export, CSV round trip with Bangla, commas, quotes and line breaks, semicolon and tab spreadsheets, nested keys, file indentation kept, refusals); exporting the real files and applying the untouched spreadsheet: 0 changes, 0 refused, 0 wrong-column; frontend unit tests and lint green. No browser run: no screen or API changed.
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

@@ -409,3 +409,10 @@
 - The screen should say what will happen before the customer acts ("will be checked before it shows again"), which needs the store's rule on the screen too: one more field in the public store info
 - Switching the computer off without stopping MySQL leaves its old socket file behind; a start script must wait until the server *answers*, not until a file exists
 - A test shouldn't spend something scarce that belongs to someone else: the data-export check used the demo customer's 3 downloads an hour, so the third run in an hour failed although nothing was broken. Now each run makes its own throwaway customer for that check
+
+## Bangla wording review: the spreadsheet (2026-11-29)
+
+- Give a reviewer the tool they already know: a spreadsheet with an empty "correction" column is easier than editing 13 program files, and it keeps their work separate from today's text
+- Automate the copying back, and make it check every row: the script refuses a correction that would drop `{{count}}` or a link tag, instead of letting a shopper see "{{count}}"
+- A "dry run" (show what would change, change nothing) before any bulk edit lets the owner approve the exact list
+- Spreadsheet files need care with languages: a byte-order mark makes Excel read Bangla as UTF-8, and some countries' spreadsheets save with ";" instead of ","; the script handles both

@@ -118,10 +118,12 @@ describe('privacy (Account → Privacy)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Your account was deleted' })).toHaveFocus()
     expect(sent(fetchMock, 'POST', '/api/shop/me/delete')).toEqual({ password: 'Secret123', confirm: 'DELETE' })
-    expect(document.cookie).not.toContain('buynest_session=')
+    // Signing out finishes a moment after the goodbye heading shows: wait for it rather than reading at once
+    // (read at once, this failed now and then on a busy computer: phase 23 and B29's full runs).
+    await waitFor(() => expect(document.cookie).not.toContain('buynest_session='))
     // Remembered or not, a deleted account leaves nothing on this device.
     await waitFor(() => expect(window.localStorage.getItem('buynest.wishlist.v1.user-5')).toBeNull())
-    expect(window.localStorage.getItem('buynest.session.v2')).toBeNull()
+    await waitFor(() => expect(window.localStorage.getItem('buynest.session.v2')).toBeNull())
   })
 
   it("shows the API's reason when the account can't be deleted yet", async () => {

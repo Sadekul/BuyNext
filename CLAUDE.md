@@ -1,6 +1,6 @@
 # BuyNest — instructions for Claude
 
-BuyNest is a Bangladesh-focused online store, built phase by phase: `frontend/` (React storefront + the sign-in service / BFF in `frontend/server`), `admin/` (React admin at `/admin/`), `backend/` (Laravel 13, PHP 8.5, MySQL), `e2e/` (Playwright browser suites), `docs/`. Setup (`./setup.sh` once on a new computer, then `./dev.sh`) and demo accounts: [README.md](README.md#getting-started). Where things stand: the Progress table in README (B1–B28) and [docs/SQA_REPORT.md](docs/SQA_REPORT.md).
+BuyNest is a Bangladesh-focused online store, built phase by phase: `frontend/` (React storefront + the sign-in service / BFF in `frontend/server`), `admin/` (React admin at `/admin/`), `backend/` (Laravel 13, PHP 8.5, MySQL), `e2e/` (Playwright browser suites), `docs/`. Setup (`./setup.sh` once on a new computer, then `./dev.sh`) and demo accounts: [README.md](README.md#getting-started). Where things stand: the Progress table in README (B1–B29) and [docs/SQA_REPORT.md](docs/SQA_REPORT.md).
 
 The owner is learning professional development: explain in plain language what you did and why, and keep the docs teaching (LEARNING_LOG).
 
@@ -40,4 +40,4 @@ The owner is learning professional development: explain in plain language what y
 
 ## Ideas not started yet
 
-Real sandbox tests with the owner's SSLCommerz / courier / SMS accounts (and courier payout statements), Bangla wording review, permanent hosting (only if the owner asks).
+Real sandbox tests with the owner's SSLCommerz / courier / SMS accounts (and courier payout statements), permanent hosting (only if the owner asks). **Bangla wording review:** the spreadsheet is ready (B29, `docs/bangla-review/`); when the owner says it's filled in, run `node frontend/scripts/bangla-review.mjs apply --dry-run`, show the changes, then apply, run the i18n unit tests and the `bangla` browser suite, commit. A word to change everywhere: replace it in every file and show the list first.
