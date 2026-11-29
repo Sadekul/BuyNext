@@ -423,3 +423,13 @@
 - Keep real keys away from everyday work: the usual store is started with the keys hidden, and a separate "sandbox mode" is the only place they are used. Then a forgotten setting can't send real texts during a test run
 - Environment variables given when a program starts win over the `.env` file, even when empty: that is how one API can hide the keys and another can use them, from the same `.env`
 - Some providers call you back (webhooks). A computer at home has no public address, so a temporary tunnel gives it one for the test
+
+## Phase 25: the daily sales email (2026-11-29)
+
+- "Once a day" is harder than it sounds: a job set for exactly 08:00 is lost if the server is down at 08:00. Instead, a check runs every 5 minutes and asks "is it past 08:00, and has yesterday's email not gone yet?" That catches up after a restart and never sends twice
+- A unique row per day (`daily_summary_runs.report_date`) is the lock: written *before* sending, so if two schedulers start at the same moment, the second one's insert is refused and it stops quietly
+- Reuse the reports instead of counting again: the email takes its figures from the same code as **Reports**, so the two can never disagree
+- "Yesterday" depends on where you are: the store time zone decides both which day is reported and when 08:00 is (08:00 UTC is 14:00 in Dhaka), so the page says so while the time zone is still UTC
+- Emails to staff go one address at a time, so nobody sees who else gets it; a "test" goes only to the person who asked, and is limited to 5 an hour
+- Slow tests are worth measuring before raising time limits: one admin test took 13 s because a single label search scanned a form with 136 fields; reading the labels directly took it to under half a second
+

@@ -301,6 +301,8 @@ delivered*: the rider collected it. "Collected by staff" is only for deliveries 
 **Downloads**: *Money in*, the courier balances and *Still to collect* download as CSV files that open in Excel with
 Bangla names intact.
 
+**Daily sales email** (phase 25): **Reports → Daily email** sends the staff you choose yesterday's figures every morning, including the cash each courier still owes you and the cash on delivery parcels not collected yet. Set **Settings → General → Time zone** to **Asia/Dhaka** first, so "yesterday" and the sending time are Dhaka's. It needs the scheduler (the real server's scheduler container); on your computer use the preview or **Send me a test**.
+
 Later step: reading payment statements straight from the courier APIs, after testing with your own sandbox accounts.
 
 ## SMS order notifications

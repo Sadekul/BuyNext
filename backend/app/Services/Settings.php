@@ -146,6 +146,10 @@ class Settings
         'sms_events' => ['order_placed', 'cod_confirm_request', 'order_confirmed', 'order_shipped', 'order_delivered', 'order_cancelled'],
         'sms_templates' => [],
         'sms_confirm_link' => true, // the COD confirmation request carries the one-tap link
+        // Phase 25: Reports → Daily email (PUT /api/admin/v1/daily-summary, not a settings group here; off by default).
+        'daily_summary_enabled' => false,
+        'daily_summary_time' => '08:00', // HH:MM, 24-hour, in the store time zone
+        'daily_summary_admin_ids' => [], // staff accounts with reports.view (checked again at sending time)
     ];
 
     private const MONEY_KEYS = ['standard_price', 'free_shipping_threshold', 'express_price', 'next_day_price', 'cod_fee'];

@@ -46,6 +46,8 @@ import {
   LuBanknote,
   LuHandCoins,
   LuWallet,
+  // Phase 25.
+  LuMailCheck,
 } from 'react-icons/lu'
 import { LIVE_DATA } from '../api/mode'
 
@@ -181,6 +183,8 @@ const LIVE_NAV = [
       { to: '/reports/payments', label: 'Money in', icon: LuWallet, permission: 'reports.view' },
       { to: '/reports/cod', label: 'Cash on delivery', icon: LuHandCoins, permission: 'reports.view' },
       { to: '/reports/courier-payments', label: 'Courier payments', icon: LuBanknote, permission: 'reports.view' },
+      // Phase 25 §2: the daily sales email (changed with settings.edit).
+      { to: '/reports/daily-email', label: 'Daily email', icon: LuMailCheck, permission: 'reports.view' },
     ],
   },
   // `end`: Settings → Shipping → Table rates (phase 10) has its own entry.

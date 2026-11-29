@@ -139,6 +139,8 @@ describe('navigation', () => {
       ['Money in', '/reports/payments'],
       ['Cash on delivery', '/reports/cod'],
       ['Courier payments', '/reports/courier-payments'],
+      // Phase 25.
+      ['Daily email', '/reports/daily-email'],
     ])
     expect(reports.getByRole('link', { name: 'Cash on delivery' })).toHaveAttribute('aria-current', 'page')
     expect(reports.getByRole('link', { name: 'Sales and products' })).not.toHaveAttribute('aria-current')

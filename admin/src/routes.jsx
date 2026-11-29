@@ -60,6 +60,8 @@ import SmsLogPage from './pages/SmsLogPage'
 import MoneyInPage from './pages/MoneyInPage'
 import CashOnDeliveryPage from './pages/CashOnDeliveryPage'
 import CourierPaymentsPage from './pages/CourierPaymentsPage'
+// Phase 25: Reports → Daily email.
+import DailyEmailPage from './pages/DailyEmailPage'
 
 /** The dashboard, or the first screen the role may open (e.g. Sales staff without dashboard.view). */
 function Home() {
@@ -156,6 +158,8 @@ export function AdminRoutes() {
             <Route path="reports/payments" element={guarded('reports.view', <MoneyInPage />)} />
             <Route path="reports/cod" element={guarded('reports.view', <CashOnDeliveryPage />)} />
             <Route path="reports/courier-payments" element={guarded('reports.view', <CourierPaymentsPage />)} />
+            {/* Phase 25: the daily sales email (reports.view; changing it needs settings.edit). */}
+            <Route path="reports/daily-email" element={guarded('reports.view', <DailyEmailPage />)} />
           </>
         )}
         <Route path="*" element={<NotFoundPage />} />

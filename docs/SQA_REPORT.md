@@ -547,6 +547,20 @@ Chosen by the owner ("Sandbox test guide"). The connections to SSLCommerz, Patha
 
 Checks: `./sandbox.sh` started beside the usual store (taka on :8030/:5195 through the API and the storefront's sign-in service, admin 200, the usual store still in dollars, every provider "not set up" without keys) and stopped cleanly; `dev.sh` restarted with the keys hidden; the `sms` browser suite (the usual API, Settings → SMS provider list) passed alone. No real provider was contacted.
 
+## Phase 25 (the daily sales email, README B31) — 2026-11-29
+
+Chosen by the owner ("Daily sales email (Recommended)") while waiting for the SSLCommerz sandbox account; it is the daily email phase 21 left for later (its Q5). Contract with proposed answers to Q1–Q6 (chosen staff with the reports permission, 08:00 in the store time zone, sent on days without orders too, caught up the same day, English): [backend/PHASE25_CONTRACT.md](backend/PHASE25_CONTRACT.md). Two agents built in parallel: the backend; the admin page with its sign-in service routes and the `daily-summary` browser suite. Before choosing, the "courier payouts" idea was checked against the code and found already built (phase 21), so it wasn't offered again.
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| D1 | Medium | **Contract hole:** "to confirm is null while phone confirmation is off" would hide orders still waiting after the owner switched confirmation off (found by the backend agent) | A count is null only when its feature is off **and** nothing is waiting in it; "to ship", "to confirm", low and out of stock reuse the existing dashboard / Orders queries instead of new definitions |
+| D2 | Low | Product names in an email are a place for stray HTML | The email shows counts only; a test puts HTML in the store name and a product name and checks it arrives escaped |
+| D3 | Low | Sending "once a day" at a fixed minute is lost when the server is down at that minute, and two schedulers could send twice | A check every 5 minutes sends yesterday's email once the time has passed; the day's row (unique date) is written before sending, so a second scheduler stops quietly; a failed or "nobody to send to" day gets an admin notification and is resent only by hand (`--date … --force`) |
+| D4 | Test | An older admin unit test (8 home slides) passed alone in 10 s but timed out in every full run (39 s against its 20 s limit) once phase 25's tests ran beside it: one `getByLabelText` on the 136-field form took 12 s (measured step by step) | It finds the button by its text and the new slide's field through its `<label>` directly, checking the same things: 0.4 s; full admin runs 338/338 twice |
+| D5 | Test | The new suite expected "Next email … at 07:45" right after saving 07:45, but 07:45 UTC had already passed that day and yesterday's email hadn't gone, so the page rightly showed a catch-up at the next 5-minute check (08:10, decision Q4) | The suite compares the page with the time the API plans (`next_send`) in the store time zone, and accepts a time other than 07:45 only for a catch-up of an earlier day; 26/26 |
+
+Checks: backend 761 (15 new; Pint clean); frontend 1,288 unit tests (16 new, the sign-in service routes); admin 338 (15 new); the new `daily-summary` suite 26/26 alone; browser checks on the dev server 2,576 passed, 0 failed; on the production build 2,569 passed, 0 failed (the `laravel` suite runs on the dev server only). The suite never runs the scheduled command (unit-tested with time travel), so no daily email rows are left in the database; it puts the three settings back and deactivates its throwaway Viewer account.
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

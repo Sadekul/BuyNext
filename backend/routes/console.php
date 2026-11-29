@@ -38,3 +38,8 @@ Schedule::command('buynest:couriers:sync')->everyThirtyMinutes()->withoutOverlap
 // Phase 20: failed order texts are sent again (last 24 hours, up to 5 attempts) while SMS is on.
 Schedule::command('buynest:sms:retry')->everyTenMinutes()->withoutOverlapping(10)->onOneServer()
     ->when(fn () => (bool) app(Settings::class)->get('sms_enabled', false));
+
+// Phase 25: the daily sales email (Reports → Daily email; off by default). Every five minutes the command checks the
+// time in the store time zone and sends yesterday's figures once (a daily_summary_runs row per day stops repeats).
+Schedule::command('buynest:reports:daily-summary')->everyFiveMinutes()->withoutOverlapping(10)->onOneServer()
+    ->when(fn () => (bool) app(Settings::class)->get('daily_summary_enabled', false));

@@ -33,6 +33,8 @@ class AdminNotifications
         'cod_short_collection' => ['warning', 'orders.view'],
         // Phase 18: a courier reports a parcel partly delivered, returned, cancelled, or on hold.
         'courier_update' => ['warning', 'orders.view'],
+        // Phase 25: the daily sales email could not be sent (subject "daily_summary:<date>").
+        'daily_summary_failed' => ['critical', 'reports.view'],
     ];
 
     /** Returns the new notification, or null when an unread one for the same subject exists. */

@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\Admin\CustomerController as AdminCustomerController
 use App\Http\Controllers\Api\Admin\CustomerGroupController;
 use App\Http\Controllers\Api\Admin\CustomerLoyaltyController;
 use App\Http\Controllers\Api\Admin\CustomerNoteController;
+use App\Http\Controllers\Api\Admin\DailySummaryController;
 use App\Http\Controllers\Api\Admin\DeliveryZoneController;
 use App\Http\Controllers\Api\Admin\DocumentPdfController;
 use App\Http\Controllers\Api\Admin\EmailTemplateController;
@@ -489,6 +490,12 @@ Route::prefix('admin/v1')->group(function () {
         Route::post('courier-payouts', [CourierPayoutController::class, 'store'])->middleware('can.admin:cash.manage');
         Route::patch('courier-payouts/{id}', [CourierPayoutController::class, 'update'])->whereNumber('id')->middleware('can.admin:cash.manage');
         Route::delete('courier-payouts/{id}', [CourierPayoutController::class, 'destroy'])->whereNumber('id')->middleware('can.admin:cash.manage');
+
+        // Phase 25: Reports → Daily email (seeing it, the preview and a test to yourself: reports.view; changing it: settings.edit).
+        Route::get('daily-summary', [DailySummaryController::class, 'show'])->middleware('can.admin:reports.view');
+        Route::put('daily-summary', [DailySummaryController::class, 'update'])->middleware('can.admin:settings.edit');
+        Route::get('daily-summary/preview', [DailySummaryController::class, 'preview'])->middleware('can.admin:reports.view');
+        Route::post('daily-summary/test', [DailySummaryController::class, 'test'])->middleware('can.admin:reports.view');
 
         Route::get('settings', [SettingsController::class, 'show'])->middleware('can.admin:settings.view');
         Route::patch('settings', [SettingsController::class, 'update'])->middleware('can.admin:settings.edit');

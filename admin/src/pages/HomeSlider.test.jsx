@@ -138,14 +138,19 @@ describe('the top of the home page: single banner or slider', () => {
   it('holds up to 8 slides: Add slide is then disabled, with the reason', async () => {
     setup(home({ heroMode: 'slider', slides: Array.from({ length: 7 }, (_, index) => slide(`slide-${index}`, `Slide ${index}`, { position: index })) }))
     const user = userEvent.setup()
-    const add = await screen.findByRole('button', { name: 'Add slide' })
+    // A text query, not a role query: working out every element's role and name on a 7-slide form took 10 s alone
+    // and over 20 s in a full parallel run (2026-11-29). It is still the button, checked below by its description.
+    const add = await screen.findByText('Add slide', { selector: 'button' })
     expect(add).toHaveAccessibleDescription('7 of 8 slides.')
     await user.click(add)
-    expect(screen.getByLabelText('Slide 8: Title')).toBeInTheDocument()
+    // The new slide's Title field, found through its <label> directly: getByLabelText took 12 s on this 8-slide form.
+    const labels = [...document.querySelectorAll('label')].filter((label) => label.textContent.replace(/\s+/g, ' ').trim() === 'Slide 8: Title')
+    expect(labels).toHaveLength(1)
+    expect(labels[0].control).toBeInstanceOf(HTMLInputElement)
     expect(add).toBeDisabled()
     expect(add).toHaveAccessibleDescription(/8 of 8 slides, the most the slider holds. Delete one to add another./)
 
-  }, 20_000) // 8 slides × 17 fields: role queries on a big form are slow in jsdom
+  }, 20_000) // 8 slides × 17 fields: role and label queries on a big form are slow in jsdom (see above)
 
   it('checks the fields before saving and links each message to its field', async () => {
     const fetchMock = setup(home({ heroMode: 'slider', slides: [slide('slide-a', 'Laptops')] }))

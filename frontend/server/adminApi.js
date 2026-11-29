@@ -39,6 +39,8 @@ import { checkCouponPhase19, couponSourceFilter, matchPhase19Route } from './adm
 import { matchPhase20Route } from './adminPhase20Api.js'
 // Phase 21: sales and cash reports (adminPhase21Api.js): money in, cash on delivery, still to collect, courier payments.
 import { matchPhase21Route } from './adminPhase21Api.js'
+// Phase 25: the daily sales email (adminPhase25Api.js): its settings, a preview, a test send.
+import { matchPhase25Route } from './adminPhase25Api.js'
 
 /*
  * BuyNest admin service, at /api/admin/* (used by the admin app in buynest/admin).
@@ -660,6 +662,9 @@ const ROUTES = {
  * invoices and credit memos only by theirs (INV-…, CM-…).
  */
 function matchRoute(method, segments) {
+  // Phase 25: daily-summary[/preview | /test].
+  const phase25 = matchPhase25Route(method, segments)
+  if (phase25 !== undefined) return phase25
   // Phase 21: reports/payments[.csv], reports/cod[.csv], reports/cod/outstanding[.csv], courier-payouts[/:id].
   const phase21 = matchPhase21Route(method, segments)
   if (phase21 !== undefined) return phase21
