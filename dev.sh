@@ -21,8 +21,11 @@ start_mysql() {
   fi
   echo "MySQL: starting on port $MYSQL_PORT…"
   "$MYSQL_DIR/bin/mysqld" --defaults-file="$MYSQL_DIR/my.cnf" >/dev/null 2>&1 &
-  for _ in $(seq 1 40); do
-    [ -S "$MYSQL_DIR/mysqld.sock" ] && return 0
+  # Wait until MySQL answers, not just until its socket file exists: after the computer was switched
+  # off without stopping MySQL, the old socket file is still there before the new server is ready
+  # (and recovering after such a stop can take several seconds).
+  for _ in $(seq 1 120); do
+    mysqladmin --no-defaults -S "$MYSQL_DIR/mysqld.sock" ping >/dev/null 2>&1 && return 0
     sleep 0.25
   done
   echo "MySQL did not start; see $MYSQL_DIR/error.log" >&2
