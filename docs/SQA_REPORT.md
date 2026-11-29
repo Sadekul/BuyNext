@@ -534,6 +534,19 @@ The next step the owner asked for ("you should start next steps", after "Bangla 
 
 Checks: 8 new unit tests (on a temporary copy, never the real files: export, CSV round trip with Bangla, commas, quotes and line breaks, semicolon and tab spreadsheets, nested keys, file indentation kept, refusals); exporting the real files and applying the untouched spreadsheet: 0 changes, 0 refused, 0 wrong-column; frontend unit tests and lint green. No browser run: no screen or API changed.
 
+## Sandbox tests: guide and sandbox mode (README B30) — 2026-11-29
+
+Chosen by the owner ("Sandbox test guide"). The connections to SSLCommerz, Pathao, Steadfast and the SMS providers were built from published documents and tested only against stand-ins; this step makes trying them against the providers' real test systems safe and easy. The providers' current offers were looked up first: SSLCommerz has a free self-service sandbox; Pathao's sandbox credentials come on request; Steadfast publishes no sandbox; the SMS providers have none (paid texts, an approved sender ID).
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| X1 | High | Once the owner put real provider keys in `backend/.env`, the usual development store would have used them too: a real SMS provider chosen in Settings with SMS left on would text made-up numbers during every browser run (and charge for it), against the "no real external calls in development or tests" rule | `./dev.sh` passes empty values for every SSLCommerz, courier and SMS key (a value given at start wins over `.env`: checked with a harmless setting, and on the running API's 4 workers: 5 of 5 keys empty) |
+| X2 | Medium | SSLCommerz and the couriers need a store in taka; the development store is in US dollars and the browser suites expect dollars | `./sandbox.sh`: a second API (:8030) and store (:5195) in taka beside the usual one, sharing the database (as the taka suite does); SSLCommerz and Pathao forced to sandbox; Steadfast off unless `--with-steadfast` (no sandbox: real parcels); `--tunnel` gives couriers a public address for their webhooks; it prints which providers it sees as set up, never a key |
+| X3 | Low | Where do SSLCommerz's notices go? | Its IPN goes to the store's address, which a local test can't expose together with the API's: documented; the return trip and the admin's **Check payment** confirm payments without it |
+| X4 | Low (development) | `./dev.sh` failed this morning after the computer was switched off without stopping MySQL | (Fixed in phase 24: it waits until MySQL answers) |
+
+Checks: `./sandbox.sh` started beside the usual store (taka on :8030/:5195 through the API and the storefront's sign-in service, admin 200, the usual store still in dollars, every provider "not set up" without keys) and stopped cleanly; `dev.sh` restarted with the keys hidden; the `sms` browser suite (the usual API, Settings → SMS provider list) passed alone. No real provider was contacted.
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

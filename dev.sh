@@ -50,7 +50,16 @@ echo "API:   http://127.0.0.1:8000   (test inbox: http://127.0.0.1:8000/dev/mail
 # photos), and PHP's built-in server handles one request at a time per worker.
 # PHP_INI_SCAN_DIR (the leading ":" keeps the computer's own ini folder) adds
 # backend/docker/php-dev: the production upload sizes (5 MB per photo), phase 22.
-(cd "$ROOT/backend" && PHP_INI_SCAN_DIR=":$ROOT/backend/docker/php-dev" PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 --no-reload >/dev/null 2>&1) &
+# The Bangladesh providers' keys are hidden from this store (an empty value given here wins over
+# backend/.env): keys you add for ./sandbox.sh are used only there, so development and the browser
+# test runs never reach SSLCommerz, a courier or an SMS provider by accident (docs/SANDBOX.md).
+HIDE_PROVIDER_KEYS=(
+  SSLCOMMERZ_STORE_ID= SSLCOMMERZ_STORE_PASSWORD=
+  STEADFAST_API_KEY= STEADFAST_SECRET_KEY= STEADFAST_WEBHOOK_TOKEN=
+  PATHAO_CLIENT_ID= PATHAO_CLIENT_SECRET= PATHAO_USERNAME= PATHAO_PASSWORD= PATHAO_STORE_ID= PATHAO_WEBHOOK_SECRET=
+  SMS_SSL_WIRELESS_API_TOKEN= SMS_SSL_WIRELESS_SID= SMS_BULKSMSBD_API_KEY= SMS_BULKSMSBD_SENDER_ID=
+)
+(cd "$ROOT/backend" && env "${HIDE_PROVIDER_KEYS[@]}" PHP_INI_SCAN_DIR=":$ROOT/backend/docker/php-dev" PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 --no-reload >/dev/null 2>&1) &
 API_PID=$!
 trap 'kill $API_PID 2>/dev/null' EXIT
 

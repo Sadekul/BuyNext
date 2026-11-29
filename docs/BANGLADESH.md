@@ -249,7 +249,7 @@ parcel is answered as received and logged, so the courier doesn't retry forever.
 
 ### Launch steps
 
-1. **Verify each courier with sandbox credentials before going live**: book a test parcel, check the request fields,
+1. **Verify each courier with sandbox credentials before going live** (step by step, safely beside the usual store: [SANDBOX.md](SANDBOX.md)): book a test parcel, check the request fields,
    the answer, the tracking link, a status update through the webhook and through *Refresh status*, and (Steadfast)
    the balance. Correct the gateway class if anything differs.
 2. Switch Pathao to `PATHAO_MODE=live` with live credentials; enter the webhook URLs and secrets in both panels.
@@ -365,7 +365,7 @@ which the SMS log shows to staff with order access).
 
 1. Open an account with SSL Wireless or BulkSMSBD and get a **sender ID approved** (BTRC rules; this takes days).
 2. Put the credentials in `backend/.env`, restart the API, choose the provider in **Settings → SMS**.
-3. **Send a test SMS from Settings → SMS before going live** to your own phone, in English and in Bangla, and check it
+3. **Send a test SMS from Settings → SMS before going live** (in sandbox mode: [SANDBOX.md](SANDBOX.md#4-sms-ssl-wireless-or-bulksmsbd-paid-sender-id-needed)) to your own phone, in English and in Bangla, and check it
    arrives, reads correctly and the SMS log shows *sent*. If the provider answers differently than expected, correct
    its driver class.
 4. Review the Bangla texts, choose the events, turn SMS on, and make sure the scheduler runs (automatic retries).

@@ -416,3 +416,10 @@
 - Automate the copying back, and make it check every row: the script refuses a correction that would drop `{{count}}` or a link tag, instead of letting a shopper see "{{count}}"
 - A "dry run" (show what would change, change nothing) before any bulk edit lets the owner approve the exact list
 - Spreadsheet files need care with languages: a byte-order mark makes Excel read Bangla as UTF-8, and some countries' spreadsheets save with ";" instead of ","; the script handles both
+
+## Sandbox tests: guide and sandbox mode (2026-11-29)
+
+- A sandbox is a provider's test system: real software, no real money or parcels. Not every provider has one (here: SSLCommerz yes, Pathao on request, Steadfast and the SMS providers no), so check before promising
+- Keep real keys away from everyday work: the usual store is started with the keys hidden, and a separate "sandbox mode" is the only place they are used. Then a forgotten setting can't send real texts during a test run
+- Environment variables given when a program starts win over the `.env` file, even when empty: that is how one API can hide the keys and another can use them, from the same `.env`
+- Some providers call you back (webhooks). A computer at home has no public address, so a temporary tunnel gives it one for the test

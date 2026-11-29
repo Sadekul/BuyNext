@@ -17,6 +17,7 @@ With `BUYNEST_CURRENCY=BDT`:
   (`GET /api/v1/store` → `currency: { code, symbol, decimals }`).
 - **Stripe** charges in taka (Stripe supports BDT). `STRIPE_CURRENCY` no longer exists.
 - **PayPal** is unavailable (PayPal doesn't accept BDT): hidden in the store, refused at checkout.
+- Try SSLCommerz with a free sandbox store first: [SANDBOX.md](SANDBOX.md#1-sslcommerz-bkash-nagad-cards-free-sandbox).
 - **SSLCommerz** (bKash, Nagad, Rocket, Upay, cards) works once `SSLCOMMERZ_STORE_ID` and
   `SSLCOMMERZ_STORE_PASSWORD` are set and staff turn it on in Settings → Checkout → payment methods.
 - Display currencies (Settings → Currencies) are relative to taka.
