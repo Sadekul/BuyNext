@@ -1,6 +1,6 @@
 # BuyNest — instructions for Claude
 
-BuyNest is a Bangladesh-focused online store, built phase by phase: `frontend/` (React storefront + the sign-in service / BFF in `frontend/server`), `admin/` (React admin at `/admin/`), `backend/` (Laravel 13, PHP 8.5, MySQL), `e2e/` (Playwright browser suites), `docs/`. Setup (`./setup.sh` once on a new computer, then `./dev.sh`) and demo accounts: [README.md](README.md#getting-started). Where things stand: the Progress table in README (B1–B31) and [docs/SQA_REPORT.md](docs/SQA_REPORT.md).
+BuyNest is a Bangladesh-focused online store, built phase by phase: `frontend/` (React storefront + the sign-in service / BFF in `frontend/server`), `admin/` (React admin at `/admin/`), `backend/` (Laravel 13, PHP 8.5, MySQL), `e2e/` (Playwright browser suites), `docs/`. Setup (`./setup.sh` once on a new computer, then `./dev.sh`) and demo accounts: [README.md](README.md#getting-started). Where things stand: the Progress table in README (B1–B32) and [docs/SQA_REPORT.md](docs/SQA_REPORT.md).
 
 The owner is learning professional development: explain in plain language what you did and why, and keep the docs teaching (LEARNING_LOG).
 
@@ -40,5 +40,7 @@ The owner is learning professional development: explain in plain language what y
 - Bangla (`বাংলা`) is the second language everywhere (cookie `buynest_lang`); Bangla wording drafted by Claude still needs the owner's review (docs/I18N.md, docs/BANGLADESH.md).
 
 ## Ideas not started yet
+
+**Bug list:** [docs/REVIEW_2026-11-29.md](docs/REVIEW_2026-11-29.md) (R1–R25, F1–F17). Phase 26 fixed R1, R2, R4, R5, R11, R20; next: phase 27 the money and currency bugs (R3, R6–R8, R13–R15, R24) before the store switches to taka, then the remaining R rows, then F1 (phone-only orders) and F2 (Facebook link previews). Mark each row's Status when fixed.
 
 **Real sandbox tests:** guide and sandbox mode ready (B30, `docs/SANDBOX.md`); when the owner reports results (they add keys to `backend/.env` themselves and run `./sandbox.sh`), read `backend/storage/logs/laravel.log` for the provider's answers (never print keys), fix the gateway / driver class, update BANGLADESH.md's "Not verified yet". Courier payout statements straight from the courier APIs later (payments received are recorded by hand since phase 21; needs the owner's courier accounts). Permanent hosting (only if the owner asks). **Bangla wording review:** the spreadsheet is ready (B29, `docs/bangla-review/`); when the owner says it's filled in, run `node frontend/scripts/bangla-review.mjs apply --dry-run`, show the changes, then apply, run the i18n unit tests and the `bangla` browser suite, commit. A word to change everywhere: replace it in every file and show the list first.

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\AdminRole;
 use App\Services\Audit;
 use App\Support\Permissions;
@@ -12,7 +13,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-/** Roles (Magento's System → Permissions → User Roles) and the permission list for the role form. */
+/**
+ * Roles (Magento's System → Permissions → User Roles) and the permission list for the role form.
+ * Phase 26 (R11): a non-Owner can't change their own role and can only grant permissions they
+ * have themselves (removing is fine), so admins.manage can't be used to gain more power.
+ */
 class RoleController extends Controller
 {
     public function __construct(private Audit $audit) {}
@@ -29,6 +34,7 @@ class RoleController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate($this->rules(null), $this->messages());
+        $this->checkGrants($request->user(), $data['permissions']);
 
         $role = DB::transaction(function () use ($data) {
             $role = AdminRole::create(['name' => trim($data['name']), 'description' => $data['description'] ?? null,
@@ -52,7 +58,14 @@ class RoleController extends Controller
         if ($role->is_system) {
             throw ValidationException::withMessages(['role' => "The {$role->name} role is built in and can't be changed."]);
         }
+        $me = $request->user();
+        if (! $me->isOwner() && $role->id === $me->role_id) {
+            return response()->json(['message' => 'You can\'t change the permissions of your own role. Ask an Owner.', 'code' => 'own_role'], 403);
+        }
         $data = $request->validate($this->rules($role), $this->messages());
+        if (isset($data['permissions'])) {
+            $this->checkGrants($me, $data['permissions'], $role->permissions ?? []);
+        }
 
         DB::transaction(function () use ($role, $data) {
             $before = ['name' => $role->name, 'description' => $role->description, 'permissions' => $role->permissions];
@@ -105,6 +118,20 @@ class RoleController extends Controller
     public function permissions(): JsonResponse
     {
         return response()->json(['data' => Permissions::catalog()]);
+    }
+
+    /** A non-Owner may only add keys they hold themselves ($already: the role's keys before the change). */
+    private function checkGrants(Admin $me, array $keys, array $already = []): void
+    {
+        if ($me->isOwner()) {
+            return;
+        }
+        $added = array_diff($keys, $already, $me->permissions());
+        if ($added) {
+            throw ValidationException::withMessages([
+                'permissions' => 'You can only give permissions you have yourself: '.implode(', ', Permissions::labels($added)).'.',
+            ]);
+        }
     }
 
     private function rules(?AdminRole $role): array

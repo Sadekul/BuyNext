@@ -35,12 +35,18 @@ class AppServiceProvider extends ServiceProvider
     {
         // Sign-in, sign-up, and code routes: per visitor, and per email address
         // (so one inbox can't be flooded with codes from many addresses).
+        // Phase 26 (R1): a renewal carries a refresh token and no email, so it is limited per
+        // token instead: before, every renewal in the world shared the "no email" bucket.
         RateLimiter::for('auth', function (Request $request) {
             $email = mb_strtolower(trim((string) $request->input('email')));
+            $refreshToken = (string) $request->input('refresh_token');
+            $second = $email === '' && $refreshToken !== ''
+                ? 'refresh:'.$request->path().'|'.hash('sha256', $refreshToken)
+                : 'email:'.$request->path().'|'.$email;
 
             return [
                 Limit::perMinute(config('buynest.auth_per_minute'))->by('ip:'.$request->ip()),
-                Limit::perMinute(config('buynest.auth_per_email_per_minute'))->by('email:'.$request->path().'|'.$email),
+                Limit::perMinute(config('buynest.auth_per_email_per_minute'))->by($second),
             ];
         });
         // Placing orders: per visitor (the BFF passes the visitor's IP, see TrustBffClientIp).

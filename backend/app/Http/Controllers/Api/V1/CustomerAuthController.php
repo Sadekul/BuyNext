@@ -35,14 +35,16 @@ class CustomerAuthController extends Controller
         $data = $request->validated();
         $customer = Customer::where('email', $data['email'])->first();
 
-        if ($customer?->hasVerifiedEmail()) {
+        // Phase 26 (R2): a real account answers like a confirmed one, even while its email is
+        // unconfirmed (staff created it, or staff changed its email): nothing about it changes.
+        if ($customer?->isRealAccount()) {
             throw ValidationException::withMessages([
                 'email' => __('An account with this email already exists. Sign in, or reset your password.'),
             ]);
         }
 
-        // An unverified sign-up for this email is replaced: whoever can read
-        // the inbox decides which details and password the account gets.
+        // An abandoned sign-up for this email (never confirmed, never used) is replaced:
+        // whoever can read the inbox decides which details and password the account gets.
         $customer ??= new Customer;
         $customer->fill(collect($data)->only(['first_name', 'last_name', 'email', 'phone', 'password'])->all());
         // Phase 13: the language the shopper signed up in (an explicit en/bn Accept-Language), for later emails.

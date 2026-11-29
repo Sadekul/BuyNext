@@ -335,7 +335,8 @@ function PasswordDialog({ admin, onDone, onCancel }) {
       description="They are signed out everywhere and sign in again with this password. Share it with them safely."
       submitLabel="Set password"
       busy={reset.isPending}
-      error={reset.error && !reset.error.fieldErrors ? reset.error.message : null}
+      // Phase 26 (R11): a refusal not about the password (errors.admin: "…an admin whose permissions you have yourself.") is the form's message.
+      error={reset.error && !reset.error.fieldErrors?.password ? (reset.error.fieldErrors ? Object.values(reset.error.fieldErrors)[0][0] : reset.error.message) : null}
       onSubmit={submit}
       onCancel={onCancel}
     >

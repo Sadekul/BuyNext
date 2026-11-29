@@ -31,7 +31,7 @@
           <span class="to">{{ $message->to }}</span>
           <span class="when">{{ $message->created_at->diffForHumans() }}</span>
           <span class="meta">{{ $message->event ?? 'test' }}{{ $message->order ? ' · '.$message->order->number : '' }} · {{ $message->provider }} · <span class="{{ $message->status === 'failed' ? 'failed' : '' }}">{{ $message->status }}{{ $message->error ? ': '.$message->error : '' }}</span> · {{ $message->segments }} SMS ({{ $message->encoding }})</span>
-          <span class="body">{{ $message->body }}</span>
+          <span class="body">{{ \App\Services\Sms\Sms::devText($message) }}</span>
         </li>
       @endforeach
     </ul>

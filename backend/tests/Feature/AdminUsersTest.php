@@ -104,8 +104,11 @@ class AdminUsersTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('admin');
         $this->asAdmin($headers, 'POST', "/api/admin/v1/admins/{$this->owner->id}/reset-password", ['password' => 'Takeover2026x'])
             ->assertUnprocessable()->assertJsonValidationErrors('admin');
-        // Other roles are fine.
-        $this->asAdmin($headers, 'PATCH', "/api/admin/v1/admins/{$viewer->id}", ['role_id' => $this->role('Marketing')->id])->assertOk();
+        // Other roles are fine, within the manager's own permissions (phase 26, R11: before, any role was).
+        $this->asAdmin($headers, 'PATCH', "/api/admin/v1/admins/{$viewer->id}", ['role_id' => $this->role('Marketing')->id])
+            ->assertUnprocessable()->assertJsonPath('errors.role_id.0', 'You can only give a role whose permissions you have yourself.');
+        $small = AdminRole::create(['name' => 'Nothing yet', 'permissions' => []]);
+        $this->asAdmin($headers, 'PATCH', "/api/admin/v1/admins/{$viewer->id}", ['role_id' => $small->id])->assertOk();
     }
 
     public function test_there_is_always_an_active_owner(): void

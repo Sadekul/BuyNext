@@ -13,7 +13,8 @@ use Illuminate\View\View;
  * the app wrote (any provider; with the log driver nothing leaves the
  * server), readable at /dev/sms. Routes exist only when APP_ENV is local or
  * testing, and every action checks again (a cached route list can't open it
- * in production).
+ * in production). Phase 26: it shows each text as sent (Sms::devText), while
+ * the stored row has the one-tap link masked.
  */
 class DevSmsController extends Controller
 {
@@ -33,7 +34,9 @@ class DevSmsController extends Controller
 
         return $message
             ? response()->json(['data' => [
-                ...$message->only(['id', 'to', 'event', 'body', 'locale', 'segments', 'encoding', 'provider', 'status', 'error']),
+                ...$message->only(['id', 'to', 'event', 'locale', 'segments', 'encoding', 'provider', 'status', 'error']),
+                // Phase 26 (R20): the text as sent, with its working link (the stored one is masked).
+                'body' => Sms::devText($message),
                 'order_number' => $message->order?->number,
                 'created_at' => $message->created_at?->toIso8601ZuluString(),
             ]])

@@ -361,19 +361,25 @@ function SwatchFields({ row, index, baseId, errors, onChange }) {
 }
 
 const toForm = (variant) => ({ sku: variant.sku, price: variant.price === null ? '' : String(variant.price), stock: String(variant.stock), isActive: variant.isActive })
+/** The row's fields as PATCH products/:id/variants/:id takes them. */
+const toBody = (form) => ({ sku: form.sku.trim(), price: form.price.trim() === '' ? null : Number(form.price), stock: Number(form.stock), isActive: form.isActive })
 
 /** One variant: its own small form (saved on its own). */
 function VariantRow({ productId, variant, label, labelBn, productPrice, editable }) {
   const queryClient = useQueryClient()
   const [values, setValues] = useState(() => toForm(variant))
+  // Phase 26 (R5): the row as loaded, then as last saved. Only fields that differ from it are sent, so saving
+  // a new price never puts back the stock number loaded when the page opened (a sale may have lowered it since).
+  const [start, setStart] = useState(() => toForm(variant))
   const [errors, setErrors] = useState({})
   const [saved, setSaved] = useState(false)
-  const dirty = JSON.stringify(values) !== JSON.stringify(toForm(variant))
+  const dirty = JSON.stringify(values) !== JSON.stringify(start)
   const base = `variant-${variant.id}`
 
   const save = useMutation({
-    mutationFn: (body) => updateVariant(productId, variant.id, body),
-    onSuccess: async () => {
+    mutationFn: ({ changes }) => updateVariant(productId, variant.id, changes),
+    onSuccess: async (_, { form }) => {
+      setStart(form)
       await queryClient.invalidateQueries({ queryKey: adminKeys.product(productId) })
       setSaved(true)
     },
@@ -390,7 +396,10 @@ function VariantRow({ productId, variant, label, labelBn, productPrice, editable
     setErrors(found)
     setSaved(false)
     if (Object.keys(found).length > 0) return
-    save.mutate({ sku: values.sku.trim(), price, stock, isActive: values.isActive })
+    const before = toBody(start)
+    const changes = Object.fromEntries(Object.entries(toBody(values)).filter(([field, value]) => value !== before[field]))
+    if (Object.keys(changes).length === 0) return
+    save.mutate({ changes, form: values })
   }
 
   const set = (key) => (event) => {

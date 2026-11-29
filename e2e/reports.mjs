@@ -804,7 +804,10 @@ async function runChecks() {
     log(list.bom && list.rows[0]?.join(',') === 'number,placed_at,shipped_at,carrier,consignment_id,delivery_status,cod_due,days_since_shipped' && csvC?.[3] === 'steadfast' && cents(csvC?.[6]) === dueC && list.rows.slice(1).every((line) => line[3] === 'steadfast'), `list CSV ${list.name} (Steadfast only): BOM ${list.bom}, ${list.rows.length - 1} rows, C: ${csvC?.join(',')}`)
     await filters.getByLabel('Shipped').selectOption({ label: 'Older than 7 days' })
     await admin.waitForLoadState('networkidle')
-    await sleep(300)
+    // Wait for the filtered list to replace the old one (on a busy computer "network idle" came before the new
+    // list was drawn, and the old list still showed C: phase 26's production run). Still strict: if C never
+    // goes away, the count below is 1.
+    await outstanding.getByRole('link', { name: O.C.number, exact: true }).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {})
     log((await outstanding.getByRole('link', { name: O.C.number, exact: true }).count()) === 0, '"Older than 7 days": C (shipped today) is not listed')
     await filters.getByLabel('Shipped').selectOption({ label: 'Any age' })
     await axe(admin, 'Cash on delivery')

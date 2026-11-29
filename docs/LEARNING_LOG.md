@@ -433,3 +433,13 @@
 - Emails to staff go one address at a time, so nobody sees who else gets it; a "test" goes only to the person who asked, and is limited to 5 an hour
 - Slow tests are worth measuring before raising time limits: one admin test took 13 s because a single label search scanned a form with 136 fields; reading the labels directly took it to under half a second
 
+## Phase 26: serious and security bug fixes (2026-11-29)
+
+- A full review by several independent readers finds what phase-by-phase testing misses: each phase tested its own feature, but bugs live *between* features (a role built in phase 4 and a page built in phase 16; a currency switch and reward points)
+- Prove a bug before fixing it: each fix started with a test that failed, so we know the test really catches the bug and will catch it if it ever comes back
+- Rate limits need the right key. "10 a minute per email" is fine for sign-in, but a renewal has no email, so all customers shared one bucket: a limit meant to protect people became a way to lock them all out
+- Never change an account before its owner proves who they are. Overwriting an unconfirmed account's password at sign-up looked harmless for abandoned sign-ups, but staff-created accounts are real ones
+- Forms should send only what the person changed. Sending the whole form also sends old numbers (stock) that changed on the server meanwhile, and silently puts them back
+- "Who may give permissions" is itself a permission problem: someone who manages staff must not be able to give anyone, including a new account they control, more than they have themselves
+- Secrets don't belong in logs: a working link stored in the SMS log is a key anyone reading the log can use. Store a masked copy; send the real one
+

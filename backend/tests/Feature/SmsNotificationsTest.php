@@ -128,9 +128,10 @@ class SmsNotificationsTest extends TestCase
         return SmsMessage::where('event', $event)->whereHas('order', fn ($o) => $o->where('number', $number))->firstOrFail();
     }
 
+    /** The one-tap token of an order's confirmation text, from the text as sent (phase 26: the stored one is masked). */
     private function tokenOf(string $number): string
     {
-        preg_match('#https://shop\.example\.com/c/([A-Za-z0-9_-]+)#', $this->text($number, 'cod_confirm_request')->body, $m);
+        preg_match('#https://shop\.example\.com/c/([A-Za-z0-9_-]+)#', Sms::devText($this->text($number, 'cod_confirm_request')), $m);
 
         return $m[1];
     }
@@ -410,7 +411,9 @@ class SmsNotificationsTest extends TestCase
         $this->assertSame(['cod_confirm_request'], $this->texts($number));
         $token = $this->tokenOf($number);
         $this->assertSame("BuyNest: please confirm your order {$number} (Tk 1,060, cash on delivery): https://shop.example.com/c/{$token}",
-            $this->text($number, 'cod_confirm_request')->body);
+            Sms::devText($this->text($number, 'cod_confirm_request')));
+        $this->assertSame("BuyNest: please confirm your order {$number} (Tk 1,060, cash on delivery): https://shop.example.com/c/••••••".substr($token, -4),
+            $this->text($number, 'cod_confirm_request')->body); // phase 26 (R20): stored masked
         $this->assertSame(hash('sha256', $token), Order::where('number', $number)->value('sms_confirm_token_hash'));
 
         $summary = ['number' => $number, 'total' => '1060.00', 'items_count' => 1, 'placed_at' => Order::where('number', $number)->first()->placed_at->toIso8601ZuluString()];
@@ -520,6 +523,109 @@ class SmsNotificationsTest extends TestCase
         $this->app['env'] = 'production';
         $this->get('/dev/sms')->assertNotFound();
         $this->getJson('/dev/sms/latest?to=01712345678')->assertNotFound();
+    }
+
+    /*
+     * Phase 26 (R20): the one-tap link is sent, but never stored or shown in full.
+     */
+
+    private function lastSent(): string
+    {
+        return (string) end($this->sent)['sms'];
+    }
+
+    private static function linkToken(string $text): string
+    {
+        preg_match('#https://shop\.example\.com/c/([A-Za-z0-9]{43})$#', $text, $m);
+
+        return $m[1] ?? '';
+    }
+
+    public function test_r20_the_sent_text_has_a_working_link_but_the_log_and_the_api_do_not(): void
+    {
+        app(Settings::class)->put(['cod_require_confirmation' => true]);
+        $this->on(['sms_provider' => 'ssl_wireless']);
+        $number = $this->codOrder();
+
+        $sent = $this->lastSent();
+        $token = self::linkToken($sent);
+        $this->assertSame("BuyNest: please confirm your order {$number} (Tk 1,060, cash on delivery): https://shop.example.com/c/{$token}", $sent);
+        $this->getJson("/api/v1/order-confirmations/{$token}")->assertOk()->assertJsonPath('data.status', 'pending');
+
+        $stored = $this->text($number, 'cod_confirm_request');
+        $masked = "BuyNest: please confirm your order {$number} (Tk 1,060, cash on delivery): https://shop.example.com/c/••••••".substr($token, -4);
+        $this->assertSame($masked, $stored->body);
+        $this->assertSame(['gsm', 1], [$stored->encoding, $stored->segments], 'measured on the text as sent');
+
+        $log = $this->admin('GET', '/api/admin/v1/sms/messages')->assertOk()->assertJsonPath('data.0.body', $masked);
+        $this->assertStringNotContainsString($token, $log->getContent());
+        $this->assertStringNotContainsString($token, $this->admin('GET', "/api/admin/v1/orders/{$number}")->assertOk()->getContent());
+        // The dev SMS inbox (local and testing only) shows the text as sent, for the browser suite.
+        $this->getJson('/dev/sms/latest?to=01712345678')->assertOk()->assertJsonPath('data.body', $sent);
+        $this->get('/dev/sms')->assertOk()->assertSee("/c/{$token}", false);
+    }
+
+    public function test_r20_a_retried_confirmation_text_has_a_new_working_link(): void
+    {
+        app(Settings::class)->put(['cod_require_confirmation' => true]);
+        $this->on(['sms_provider' => 'ssl_wireless']);
+        $this->sslAnswer = ['status' => 'FAILED', 'error_message' => 'Low balance'];
+        $number = $this->codOrder();
+        $firstToken = self::linkToken($this->lastSent());
+        $failed = $this->text($number, 'cod_confirm_request');
+        $this->assertSame('failed', $failed->status);
+
+        // The command: the text is built again from the order, with a new link (the old one stops working).
+        $this->sslAnswer = null;
+        $this->artisan('buynest:sms:retry')->expectsOutputToContain('1 sent')->assertSuccessful();
+        $token = self::linkToken($this->lastSent());
+        $this->assertNotSame('', $token);
+        $this->assertNotSame($firstToken, $token);
+        $this->getJson("/api/v1/order-confirmations/{$token}")->assertOk()->assertJsonPath('data.status', 'pending');
+        $this->getJson("/api/v1/order-confirmations/{$firstToken}")->assertNotFound();
+        $this->assertSame(['sent', 2], [$failed->fresh()->status, $failed->fresh()->attempts]);
+        $this->assertStringEndsWith('/c/••••••'.substr($token, -4), $failed->fresh()->body);
+        $this->assertStringNotContainsString($token, $failed->fresh()->body);
+
+        // Staff's Retry does the same, and its answer shows the masked text.
+        $this->sslAnswer = ['status' => 'FAILED', 'error_message' => 'Low balance'];
+        $other = $this->codOrder();
+        $again = $this->text($other, 'cod_confirm_request');
+        $this->sslAnswer = null;
+        $answer = $this->admin('POST', "/api/admin/v1/sms/messages/{$again->id}/retry")->assertOk()->assertJsonPath('data.status', 'sent');
+        $token = self::linkToken($this->lastSent());
+        $this->getJson("/api/v1/order-confirmations/{$token}")->assertOk()->assertJsonPath('data.number', $other);
+        $this->assertStringNotContainsString($token, $answer->getContent());
+        $this->assertStringEndsWith('/c/••••••'.substr($token, -4), $answer->json('data.body'));
+    }
+
+    public function test_r20_the_migration_masks_links_in_existing_rows(): void
+    {
+        $migration = require database_path('migrations/2026_11_29_000500_mask_sms_confirm_links.php');
+        $token = 'Ab3dEfGh1jKlMnOpQrStUvWxYz0123456789abcWXYZ';
+        $en = "BuyNest: please confirm your order BN-100001 (Tk 1,060, cash on delivery): https://shop.example.com/c/{$token}";
+        $bn = "BuyNest: আপনার অর্ডার BN-100001 (৳১,০৬০, ক্যাশ অন ডেলিভারি) নিশ্চিত করুন: https://shop.example.com/c/{$token}";
+        $custom = "Confirm here https://shop.example.com/c/{$token}. Thanks!";
+
+        $this->assertSame('BuyNest: please confirm your order BN-100001 (Tk 1,060, cash on delivery): https://shop.example.com/c/••••••WXYZ', $migration::mask($en));
+        $this->assertSame('BuyNest: আপনার অর্ডার BN-100001 (৳১,০৬০, ক্যাশ অন ডেলিভারি) নিশ্চিত করুন: https://shop.example.com/c/••••••WXYZ', $migration::mask($bn));
+        $this->assertSame('Confirm here https://shop.example.com/c/••••••WXYZ. Thanks!', $migration::mask($custom));
+        // Only the /c/<token> part: other links, short paths and masked texts stay as they are.
+        foreach (['BuyNest: order BN-1 is on its way with Steadfast. Track: https://steadfast.com.bd/t/SF2X',
+            'https://shop.example.com/track-order?order=BN-1', 'See /c/short', $migration::mask($en)] as $same) {
+            $this->assertSame($same, $migration::mask($same));
+        }
+        // The running code masks the same way.
+        foreach ([$en, $bn, $custom] as $body) {
+            $this->assertSame($migration::mask($body), Sms::maskConfirmLinks($body));
+        }
+
+        $row = fn (string $body) => SmsMessage::create(['to' => '+8801712345678', 'body' => $body, 'locale' => 'en', 'segments' => 1,
+            'encoding' => 'gsm', 'provider' => 'log', 'status' => 'sent'])->id;
+        $ids = [$row($en), $row($bn), $row('BuyNest: order BN-1 was delivered.')];
+        $migration->up();
+        $this->assertSame([$migration::mask($en), $migration::mask($bn), 'BuyNest: order BN-1 was delivered.'],
+            SmsMessage::whereIn('id', $ids)->orderBy('id')->pluck('body')->all());
     }
 
     public function test_old_rows_are_pruned(): void

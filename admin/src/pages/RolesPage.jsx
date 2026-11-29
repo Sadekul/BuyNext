@@ -208,7 +208,12 @@ function RoleDialog({ role, permissions, onDone, onCancel }) {
           ))}
         </div>
       )}
-      {errors.permissions && <p className="field__error">{errors.permissions[0]}</p>}
+      {/* Phase 26 (R11): e.g. "You can only give permissions you have yourself: …" — announced, since it appears below the list. */}
+      {errors.permissions && (
+        <p className="field__error" role="alert">
+          {errors.permissions[0]}
+        </p>
+      )}
       {!readOnly && (
         <p className="field__hint" aria-live="polite">
           {chosen.size === 1 ? '1 permission chosen.' : `${chosen.size} permissions chosen.`}

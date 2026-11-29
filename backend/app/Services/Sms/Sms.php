@@ -14,6 +14,7 @@ use App\Services\Pricing;
 use App\Services\Settings;
 use App\Support\Currency;
 use App\Support\Locale;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -41,6 +42,10 @@ use Throwable;
  *   and can be retried (buynest:sms:retry, or the admin's Retry).
  * - Logs carry the message id, status and the provider's reason: never the
  *   text or the credentials.
+ * - Phase 26 (R20): the one-tap confirmation link is sent in full but stored
+ *   masked ({store}/c/••••••abcd), so the SMS log, its API and backups hold no
+ *   working link. A retry builds the confirmation text again from the order,
+ *   with a new link (see retry()).
  */
 class Sms
 {
@@ -52,6 +57,9 @@ class Sms
     public const VARIABLES = ['store', 'order', 'total', 'name', 'courier', 'tracking', 'tracking_url', 'confirm_url', 'order_url'];
 
     public const TEMPLATE_MAX = 480;
+
+    /** Phase 26 (R20): local and testing only, the text as sent (with its link) for the dev SMS inbox, for a day. */
+    private const DEV_TEXT_CACHE = 'sms:dev-text:';
 
     /**
      * The default texts (the store owner reviews the Bangla ones). English stays within one
@@ -280,6 +288,24 @@ class Sms
         return substr($to, 0, 5).str_repeat('•', max(0, strlen($to) - 9)).substr($to, -4);
     }
 
+    /**
+     * Phase 26 (R20): "{store}/c/••••••abcd": the one-tap link with its token hidden but its last 4
+     * characters (to tell links apart). Only "/c/" followed by 20+ letters and digits (a token).
+     * The migration 2026_11_29_000500_mask_sms_confirm_links masks older rows the same way.
+     */
+    public static function maskConfirmLinks(string $body): string
+    {
+        return (string) preg_replace_callback('#/c/([A-Za-z0-9]{20,})#', fn (array $m) => '/c/••••••'.substr($m[1], -4), $body);
+    }
+
+    /** The dev SMS inbox (local and testing only): the text as it was sent, with its working link; else the stored text. */
+    public static function devText(SmsMessage $message): string
+    {
+        return app()->environment('local', 'testing')
+            ? (string) (Cache::get(self::DEV_TEXT_CACHE.$message->id) ?? $message->body)
+            : (string) $message->body;
+    }
+
     /** The template for $event in $locale: staff's text, else the default. */
     public function template(string $event, string $locale): string
     {
@@ -423,13 +449,13 @@ class Sms
 
             $locale = Locale::forOrder($order);
             $body = self::render($this->template($event, $locale), $this->values($order, $event, $locale, $shipment));
-            $measure = SmsText::measure($body);
+            $measure = SmsText::measure($body); // the text as sent
             $message = SmsMessage::create([
                 'order_id' => $order->id,
                 'event' => $event,
                 'dedupe_key' => $key,
                 'to' => $to,
-                'body' => $body,
+                'body' => self::maskConfirmLinks($body), // phase 26 (R20): no working link is stored
                 'locale' => $locale,
                 'segments' => min(255, $measure['segments']),
                 'encoding' => $measure['encoding'],
@@ -443,7 +469,7 @@ class Sms
 
             return null;
         }
-        DB::afterCommit(fn () => $this->deliver($message));
+        DB::afterCommit(fn () => $this->deliver($message, $body));
 
         return $message;
     }
@@ -505,7 +531,12 @@ class Sms
         return $message;
     }
 
-    /** Sends a failed text again (through the provider chosen now). 422 when it isn't failed or has had its attempts. */
+    /**
+     * Sends a failed text again (through the provider chosen now). 422 when it isn't failed or has had its attempts.
+     * Phase 26 (R20): the stored confirmation text has no working link, so a cod_confirm_request is built
+     * again from its order: a new link (the order's token hash and 72-hour expiry are replaced, as for a
+     * first text), and the row keeps the new text, masked.
+     */
     public function retry(SmsMessage $message): SmsMessage
     {
         $max = (int) config('buynest.sms.max_attempts', 5);
@@ -516,21 +547,44 @@ class Sms
             throw ValidationException::withMessages(['message' => "This text has been tried {$max} times; it won't be sent again."]);
         }
         $message->forceFill(['provider' => $this->provider()])->save();
-        $this->deliver($message);
+        $this->deliver($message, $this->rebuilt($message));
 
         return $message;
     }
 
-    /** Calls the provider and records the outcome on the row. Never throws (it runs after the commit). */
-    public function deliver(SmsMessage $message): void
+    /** A cod_confirm_request's text with a new one-tap link (the row is updated, masked); null for any other text. */
+    private function rebuilt(SmsMessage $message): ?string
     {
+        $order = $message->event === 'cod_confirm_request' ? $message->order : null;
+        if (! $order) {
+            return null;
+        }
+        $locale = $message->locale === 'bn' ? 'bn' : 'en';
+        $body = self::render($this->template($message->event, $locale), $this->values($order, $message->event, $locale, null));
+        $measure = SmsText::measure($body);
+        $message->forceFill([
+            'body' => self::maskConfirmLinks($body),
+            'segments' => min(255, $measure['segments']),
+            'encoding' => $measure['encoding'],
+        ])->save();
+
+        return $body;
+    }
+
+    /**
+     * Calls the provider and records the outcome on the row. Never throws (it runs after the commit).
+     * $text: the text to send when it isn't the stored one (phase 26: an order text with its working link).
+     */
+    public function deliver(SmsMessage $message, ?string $text = null): void
+    {
+        $text ??= $message->body;
         try {
             $attempt = $message->attempts + 1;
             $reference = $attempt > 1 ? "{$message->id}-{$attempt}" : (string) $message->id;
             $driver = $this->driver($message->provider);
 
             try {
-                $result = $driver ? $driver->send($message->to, $message->body, $reference) : SmsResult::failed('Unknown SMS provider.');
+                $result = $driver ? $driver->send($message->to, $text, $reference) : SmsResult::failed('Unknown SMS provider.');
             } catch (SmsException $e) {
                 $result = SmsResult::failed($e->getMessage());
             } catch (Throwable $e) {
@@ -545,6 +599,9 @@ class Sms
                 'attempts' => min(255, $attempt),
                 'sent_at' => $result->ok ? now() : null,
             ])->save();
+            if ($text !== $message->body && app()->environment('local', 'testing')) {
+                Cache::put(self::DEV_TEXT_CACHE.$message->id, $text, now()->addDay());
+            }
             $result->ok
                 ? Log::info('SMS sent.', ['sms' => $message->id, 'provider' => $message->provider, 'provider_message_id' => $result->messageId])
                 : Log::warning('SMS failed.', ['sms' => $message->id, 'provider' => $message->provider, 'attempt' => $attempt, 'reason' => $result->error]);

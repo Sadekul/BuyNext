@@ -103,7 +103,7 @@ class MyAccountController extends Controller
             // Someone may have signed up with the address meanwhile. A never-used, unconfirmed sign-up
             // gives way (this customer just proved they own the inbox); a real account doesn't.
             $other = Customer::where('email', $new)->whereKeyNot($customer->id)->lockForUpdate()->first();
-            if ($other && $this->isRealAccount($other)) {
+            if ($other?->isRealAccount()) {
                 throw ValidationException::withMessages(['email' => __(self::TAKEN)]);
             }
             $other?->delete();
@@ -253,13 +253,7 @@ class MyAccountController extends Controller
     {
         $other = Customer::where('email', $email)->whereKeyNot($customer->id)->first();
 
-        return $other !== null && $this->isRealAccount($other);
-    }
-
-    /** Confirmed, created by staff, ever signed in, or with orders: not a sign-up that can give way. */
-    private function isRealAccount(Customer $other): bool
-    {
-        return $other->hasVerifiedEmail() || $other->created_by_admin_id !== null || $other->last_login_at !== null || $other->orders()->exists();
+        return (bool) $other?->isRealAccount();
     }
 
     private function exportOrder(Order $order): array

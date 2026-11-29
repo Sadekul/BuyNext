@@ -166,6 +166,26 @@ const banglaErrorsFrom = (fieldErrors) =>
   )
 
 const FIELDS_FROM_SERVER = Object.keys(EMPTY_PRODUCT)
+// Phase 26 (R5): the gift card amount fields go together (the API checks the minimum and maximum as a pair).
+const GIFT_CARD_GROUP = ['type', 'giftCardAmounts', 'giftCardMinAmount', 'giftCardMaxAmount']
+
+/**
+ * Phase 26 (R5): what an update sends — only the fields the staff member
+ * changed (`changed`: the form's dirty field names). Sending every field put
+ * back the stock number loaded when the page opened, undoing sales made since.
+ * `changed` null: a new product, everything is sent.
+ */
+function changedValues(values, changed) {
+  const only = (record) => (changed === null ? record : Object.fromEntries(Object.entries(record).filter(([field]) => changed.includes(field))))
+  if (!LIVE_DATA) return only(Object.fromEntries(Object.entries(values).filter(([field]) => !LIVE_ONLY_FIELDS.includes(field))))
+  // Phase 10 §5: the gift card text fields become numbers (and only gift cards send amounts).
+  const giftCard = toGiftCardValues(values)
+  const { weight, ...group } = giftCard
+  return {
+    ...only(Object.fromEntries(Object.entries(values).filter(([field]) => !GIFT_CARD_FIELDS.includes(field)))),
+    ...(changed === null ? giftCard : { ...(changed.includes('weight') && { weight }), ...(GIFT_CARD_GROUP.some((field) => changed.includes(field)) && group) }),
+  }
+}
 // Phase 10 §5: the server's names for the gift card fields' errors ("giftCardAmounts.1" → the amounts field).
 const fieldOf = (field) => (field.startsWith('giftCardAmounts') ? 'giftCardAmounts' : field)
 
@@ -196,7 +216,7 @@ function ProductForm({ productId, initial, extras, categories, hasVariants }) {
     setError,
     reset,
     control,
-    formState: { errors, isDirty },
+    formState: { errors, isDirty, dirtyFields },
   } = useForm({ resolver: zodResolver(productSchema), defaultValues: initial, mode: 'onSubmit', reValidateMode: 'onChange' })
 
   const isGiftCard = useWatch({ control, name: 'type' }) === 'gift_card'
@@ -223,20 +243,21 @@ function ProductForm({ productId, initial, extras, categories, hasVariants }) {
   const bnChanged = bangla && banglaChanged(toBangla(bn, PRODUCT_BANGLA_FIELDS), saved.bn)
   const optionsChanged = bangla && banglaChanged(toOptionTranslations(optionNames), toOptionTranslations(extras.options))
   const save = useMutation({
-    mutationFn: async (values) => {
-      // The demo has no product status or SEO fields: don't send them.
-      const sent = LIVE_DATA
-        ? // Phase 10 §5: the gift card text fields become numbers (and only gift cards send amounts).
-          {
-            ...Object.fromEntries(Object.entries(values).filter(([field]) => !GIFT_CARD_FIELDS.includes(field))),
-            ...toGiftCardValues(values),
-            // Phase 11: only when changed, so a save never replaces them by accident.
-            ...(specsChanged && { specifications: toSpecifications(specs, { bangla }) }),
-            ...(linksChanged && { links: toLinkIds(links) }),
-            // Phase 13: only when changed, like the specifications.
-            ...(bnChanged && { bn: toBangla(bn, PRODUCT_BANGLA_FIELDS) }),
-          }
-        : Object.fromEntries(Object.entries(values).filter(([field]) => !LIVE_ONLY_FIELDS.includes(field)))
+    mutationFn: async ({ values, changed }) => {
+      // The demo has no product status or SEO fields: don't send them. Phase 26: an update sends only what changed.
+      const sent = {
+        ...changedValues(values, changed),
+        // Phase 11: only when changed, so a save never replaces them by accident.
+        ...(LIVE_DATA && specsChanged && { specifications: toSpecifications(specs, { bangla }) }),
+        ...(LIVE_DATA && linksChanged && { links: toLinkIds(links) }),
+        // Phase 13: only when changed, like the specifications.
+        ...(LIVE_DATA && bnChanged && { bn: toBangla(bn, PRODUCT_BANGLA_FIELDS) }),
+      }
+      // Phase 26: only the options' Bangla names changed: the product itself isn't sent (an empty update is refused).
+      if (!isNew && Object.keys(sent).length === 0) {
+        const parts = await saveProductOptions(productId, toOptionsWithBangla(optionNames))
+        return { product: { id: Number(productId), ...queryClient.getQueryData(adminKeys.product(productId)), ...parts }, live: true }
+      }
       const response = await (isNew ? createProduct(sent) : updateProduct(productId, sent))
       // Phase 13: the options' Bangla names are saved with the options (their own route), right after.
       if (!isNew && optionsChanged && response.live) {
@@ -245,7 +266,7 @@ function ProductForm({ productId, initial, extras, categories, hasVariants }) {
       }
       return response
     },
-    onSuccess: (response, values) => {
+    onSuccess: (response, { values }) => {
       setExtraErrors({ specifications: {}, links: {}, bangla: {} })
       if (LIVE_DATA) setSaved({ specifications: toSpecifications(specs, { bangla }), links: toLinkIds(links), bn: toBangla(bn, PRODUCT_BANGLA_FIELDS) })
       if (response.live) {
@@ -259,7 +280,7 @@ function ProductForm({ productId, initial, extras, categories, hasVariants }) {
         }
       }
       setResult(response)
-      reset(values) // the form now matches what was saved
+      reset(values) // the form now matches what was saved: the next save sends only what changes after this one
     },
     onError: (error) => {
       // Server-side validation (422): show each message on its field.
@@ -278,10 +299,19 @@ function ProductForm({ productId, initial, extras, categories, hasVariants }) {
         const rows = LIVE_DATA ? specificationErrors(specs) : {}
         setExtraErrors({ specifications: rows, links: {}, bangla: {} })
         if (rows.list || rows.rows) return
-        save.mutate(values)
+        // Phase 26 (R5): the fields changed since the page opened (or since the last save).
+        const changed = isNew ? null : Object.keys(dirtyFields).filter((field) => dirtyFields[field])
+        if (changed !== null && changed.length === 0 && !specsChanged && !linksChanged && !bnChanged && !optionsChanged) return setResult({ unchanged: true })
+        if (result?.unchanged) setResult(null)
+        save.mutate({ values, changed })
       })}
       noValidate
     >
+      {result?.unchanged && (
+        <p className="notice" role="status">
+          Nothing to save: no changes.
+        </p>
+      )}
       {result?.simulated && (
         <p className="notice notice--success" role="status">
           {isNew ? `Product created (demo, id #${result.product.id}). ` : 'Changes saved (demo). '}

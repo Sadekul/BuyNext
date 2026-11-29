@@ -291,13 +291,14 @@ Route::prefix('admin/v1')->group(function () {
         Route::patch('categories/{id}', [AdminCategoryController::class, 'update'])->whereNumber('id')->middleware('can.admin:categories.edit');
         Route::delete('categories/{id}', [AdminCategoryController::class, 'destroy'])->whereNumber('id')->middleware('can.admin:categories.edit');
 
-        Route::get('products', [AdminProductController::class, 'index'])->middleware('can.admin:products.view|coupons.view|price_rules.manage');
+        // Phase 26 (R4): orders.create too, so staff taking a phone order can find and add products (reading only).
+        Route::get('products', [AdminProductController::class, 'index'])->middleware('can.admin:products.view|coupons.view|price_rules.manage|orders.create');
         // Phase 5: CSV import/export, mass actions (delete also checks products.delete).
         Route::get('products/export.csv', [ProductTransferController::class, 'export'])->middleware('can.admin:products.import');
         Route::post('products/import', [ProductTransferController::class, 'import'])->middleware('can.admin:products.import');
         Route::post('products/bulk', ProductBulkController::class)->middleware('can.admin:products.edit');
         Route::post('products', [AdminProductController::class, 'store'])->middleware('can.admin:products.edit');
-        Route::get('products/{id}', [AdminProductController::class, 'show'])->whereNumber('id')->middleware('can.admin:products.view');
+        Route::get('products/{id}', [AdminProductController::class, 'show'])->whereNumber('id')->middleware('can.admin:products.view|orders.create');
         Route::patch('products/{id}', [AdminProductController::class, 'update'])->whereNumber('id')->middleware('can.admin:products.edit');
         Route::delete('products/{id}', [AdminProductController::class, 'destroy'])->whereNumber('id')->middleware('can.admin:products.delete');
         Route::post('products/{id}/duplicate', [AdminProductController::class, 'duplicate'])->whereNumber('id')->middleware('can.admin:products.edit'); // phase 11

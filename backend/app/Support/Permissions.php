@@ -91,6 +91,14 @@ final class Permissions
         return in_array($key, self::all(), true);
     }
 
+    /** Phase 26 (R11): the labels of $keys, in catalog order ("View products", …). */
+    public static function labels(array $keys): array
+    {
+        $labels = array_merge(...array_map(fn (array $group) => $group['permissions'], array_values(self::GROUPS)));
+
+        return array_values(array_intersect_key($labels, array_flip($keys)));
+    }
+
     /** The answer of GET /api/admin/v1/permissions: [{ group, label, permissions: [{ key, label }] }]. */
     public static function catalog(): array
     {

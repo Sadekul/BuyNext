@@ -25,6 +25,9 @@ use Illuminate\Validation\ValidationException;
  *   - there is always at least one active Owner;
  *   - only an Owner can give the Owner role or change an Owner's account
  *     (otherwise anyone with admins.manage could make themselves an Owner);
+ *   - phase 26 (R11): a non-Owner can only give a role whose permissions they
+ *     all have, and only reset the password of an admin whose permissions they
+ *     all have (else they could sign in as a stronger account);
  *   - deactivating or resetting a password signs that admin out everywhere.
  */
 class AdminUserController extends Controller
@@ -173,6 +176,11 @@ class AdminUserController extends Controller
         if ($admin->isOwner()) {
             $this->checkCanChangeOwner($request->user());
         }
+        // Phase 26 (R11): a new password lets you sign in as that admin, so not one stronger than you.
+        $me = $request->user();
+        if (! $me->isOwner() && array_diff($admin->permissions(), $me->permissions())) {
+            throw ValidationException::withMessages(['admin' => 'You can only reset the password of an admin whose permissions you have yourself.']);
+        }
 
         DB::transaction(function () use ($admin, $data) {
             $admin->forceFill(['password' => $data['password']])->save();
@@ -189,11 +197,18 @@ class AdminUserController extends Controller
         return ['name' => $admin->name, 'email' => $admin->email, 'role' => $admin->role?->name, 'is_active' => (bool) $admin->is_active];
     }
 
-    /** Only an Owner may give someone the Owner role. */
+    /** Only an Owner may give someone the Owner role; a non-Owner only a role within their own permissions (phase 26, R11). */
     private function checkOwnerRole(Admin $me, int $roleId): void
     {
-        if (AdminRole::find($roleId)?->isOwner() && ! $me->isOwner()) {
+        if ($me->isOwner()) {
+            return;
+        }
+        $role = AdminRole::find($roleId);
+        if ($role?->isOwner()) {
             throw ValidationException::withMessages(['role_id' => 'Only an Owner can give someone the Owner role.']);
+        }
+        if ($role && array_diff($role->permissionKeys(), $me->permissions())) {
+            throw ValidationException::withMessages(['role_id' => 'You can only give a role whose permissions you have yourself.']);
         }
     }
 

@@ -93,6 +93,16 @@ class Customer extends Authenticatable
     }
 
     /**
+     * Confirmed, created by staff, ever signed in, or with orders: a real account, not an
+     * abandoned sign-up that may give way (sign-up again, another customer's new email).
+     * Phase 26 (R2): shared by CustomerAuthController::register and MyAccountController.
+     */
+    public function isRealAccount(): bool
+    {
+        return $this->hasVerifiedEmail() || $this->created_by_admin_id !== null || $this->last_login_at !== null || $this->orders()->exists();
+    }
+
+    /**
      * Sign-ups that never verified their email, deleted by `model:prune` (scheduled daily).
      * Phase 6: an account staff created, or one that was ever used (signed in,
      * placed an order) and is unverified only because staff changed its email,

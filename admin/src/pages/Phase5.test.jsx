@@ -259,7 +259,8 @@ describe('product form: images, options, variants', () => {
     await user.type(within(row).getByLabelText('Units in stock for Size: S'), '5')
     await user.click(within(row).getByRole('checkbox', { name: 'Sell Size: S' }))
     await user.click(within(row).getByRole('button', { name: 'Save Size: S' }))
-    await waitFor(() => expect(sentTo(fetchMock, 'PATCH', '/api/admin/products/4/variants/21')).toEqual({ sku: 'TS-s', price: null, stock: 5, isActive: true }))
+    await waitFor(() => expect(sentTo(fetchMock, 'PATCH', '/api/admin/products/4/variants/21')).toEqual({ stock: 5, isActive: true }))
+    // Phase 26 (R5): only the changed fields; the unchanged SKU and price aren't sent.
   })
 
   it('a role without products.edit sees images and variants read-only', async () => {

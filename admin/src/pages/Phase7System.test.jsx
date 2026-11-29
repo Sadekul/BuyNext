@@ -376,6 +376,7 @@ describe('product SEO fields', () => {
     await user.type(within(group).getByLabelText('Meta title (optional)'), 'Best mascara | BuyNest')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(await screen.findByText(/Changes saved/)).toBeInTheDocument()
-    expect(sentTo(fetchMock, 'PUT', '/api/admin/products/1')).toMatchObject({ metaTitle: 'Best mascara | BuyNest', metaDescription: '' })
+    // Phase 26 (R5): only the changed field is sent (the unchanged meta description was sent before).
+    expect(sentTo(fetchMock, 'PUT', '/api/admin/products/1')).toEqual({ metaTitle: 'Best mascara | BuyNest' })
   })
 })
