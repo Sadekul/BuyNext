@@ -4,7 +4,7 @@ import { MISSING, compareRows, specificationLabels, valuesDiffer } from './compa
 import { convertPrice, formatBasePrice, formatPrice } from './formatters'
 import { chooseDisplayCurrency, getDisplayCurrency, resetDisplayCurrencyForTests, setAvailableCurrencies, useDisplayCurrency } from './displayCurrency'
 import { MAX_RECENTLY_VIEWED, clearRecentlyViewed, recordRecentlyViewed, useRecentlyViewed } from './recentlyViewed'
-import { earnEstimate, formatPoints } from './rewards'
+import { earnEstimate, earnRule, formatPoints } from './rewards'
 import { COMPARE_ACTIONS, EMPTY_COMPARE, MAX_COMPARE, compareReducer, sanitizeCompare } from '../reducers/compareReducer'
 import { EMPTY_WISHLIST, WISHLIST_ACTIONS, sanitizeWishlist, wishlistReducer } from '../reducers/wishlistReducer'
 import { normalizeCompareList, normalizeProduct, normalizeSpecifications } from '../services/adapters/laravelAdapter'
@@ -73,6 +73,27 @@ describe('reward points helpers (§4)', () => {
     expect(earnEstimate(100, { enabled: true, earnRate: 0 })).toBe(0)
     expect(formatPoints(1500)).toBe('1,500 pts')
     expect(formatPoints(1)).toBe('1 pt')
+  })
+})
+
+describe('reward points after the switch to taka (phase 27, R3)', () => {
+  const taka = { enabled: true, earnRate: 0.009091 } // 1 point per dollar at 110 taka to the dollar
+
+  it('estimates in whole numbers like the server: floor(cents × millionths ÷ 10^8)', () => {
+    expect(earnEstimate(11000, taka)).toBe(100)
+    expect(earnEstimate(110, taka)).toBe(1)
+    expect(earnEstimate(109.99, taka)).toBe(0) // 0.99991 points, not rounded up to 1
+    expect(earnEstimate(36.99, { enabled: true, earnRate: 1 })).toBe(36)
+    expect(earnEstimate(0.29, { enabled: true, earnRate: 10 })).toBe(2)
+  })
+
+  it('says a small earn rate as "1 point for every N" instead of "0.009 points for every 1"', () => {
+    expect(earnRule(taka)).toEqual({ points: 1, amount: 110 })
+    expect(earnRule({ enabled: true, earnRate: 0.5 })).toEqual({ points: 1, amount: 2 })
+    expect(earnRule({ enabled: true, earnRate: 1 })).toEqual({ points: 1, amount: 1 })
+    expect(earnRule({ enabled: true, earnRate: 1.5 })).toEqual({ points: 1.5, amount: 1 })
+    expect(earnRule({ enabled: true, earnRate: 0 })).toBeNull()
+    expect(earnRule(null)).toBeNull()
   })
 })
 

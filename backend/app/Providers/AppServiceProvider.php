@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Cache\RetryingDatabaseStore;
 use App\Models\DevMail;
 use App\Models\OrderStatusHistory;
 use App\Models\Shipment;
@@ -9,6 +10,7 @@ use App\Services\CatalogRules;
 use App\Services\HtmlSanitizer;
 use App\Services\Settings;
 use App\Services\Sms\Sms;
+use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSent;
@@ -29,6 +31,21 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(CatalogRules::class);
         // Phase 13: Bangla texts of emails and PDFs live in lang/mail/bn.json (store messages in lang/bn.json).
         $this->callAfterResolving('translator', fn ($translator) => $translator->addJsonPath(lang_path('mail')));
+        // Phase 27 (R26): the "database" cache store retries a write MySQL rolled back as a deadlock
+        // (request counting on the same new key at the same moment), instead of failing the request.
+        $this->callAfterResolving('cache', fn (CacheManager $cache) => $cache->extend('database', function ($app, array $config) {
+            $store = new RetryingDatabaseStore(
+                $app['db']->connection($config['connection'] ?? null),
+                $config['table'],
+                $this->getPrefix($config),
+                $config['lock_table'] ?? 'cache_locks',
+                $config['lock_lottery'] ?? [2, 100],
+                $config['lock_timeout'] ?? 86400,
+                $this->getSerializableClasses($config),
+            );
+
+            return $this->repository($store->setLockConnection($app['db']->connection($config['lock_connection'] ?? $config['connection'] ?? null)), $config);
+        }));
     }
 
     public function boot(): void

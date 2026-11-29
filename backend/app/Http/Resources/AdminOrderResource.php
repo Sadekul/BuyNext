@@ -26,6 +26,8 @@ class AdminOrderResource extends OrderResource
                 ? ['id' => $this->createdBy->id, 'name' => $this->createdBy->name] : null,
             // Phase 10 (part B): gift cards bought with this order (made when it was paid).
             'gift_cards_issued' => $this->giftCardsIssued(),
+            // Phase 27 (R6): whether staff may cancel it now (Order::cancelProblem); the admin shows Cancel order from this.
+            'can_cancel' => $this->cancelProblem() === null,
             // Phase 18: the latest shipment's delivery status (the orders grid column), null before shipping.
             'delivery_status' => $this->shipments->last()?->delivery_status,
             // Phase 14: the phone confirmation (logs on the detail answer).

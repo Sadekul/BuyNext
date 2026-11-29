@@ -103,9 +103,10 @@ class Refunds
             'shipping_refundable' => Pricing::format($limits['shipping_cents']),
             'max_total' => Pricing::format($limits['max_cents']),
             // Phase 10 (part B): a refund goes back to the redeemed gift card first, up to this much.
-            'gift_card_refundable' => Pricing::format(min($limits['max_cents'], $this->giftCards->refundableCents($order))),
+            // Phase 27 (R6): nothing on a COD order paid only by advances (the advance goes back; cancelling returns the card and points).
+            'gift_card_refundable' => Pricing::format($order->paidOnlyAdvances() ? 0 : min($limits['max_cents'], $this->giftCards->refundableCents($order))),
             // Phase 11: refunds settle reward points first (money returned as points), then the gift card, then the payment method.
-            'reward_points_refundable' => Pricing::format(min($limits['max_cents'], $this->rewardPoints->refundableCents($order))),
+            'reward_points_refundable' => Pricing::format($order->paidOnlyAdvances() ? 0 : min($limits['max_cents'], $this->rewardPoints->refundableCents($order))),
             'reward_points' => [
                 'spent' => (int) $order->reward_points_spent,
                 'earned' => $order->reward_points_earned,
@@ -176,9 +177,16 @@ class Refunds
         $stockLines = array_filter($lines, fn ($line) => ! $line['item']->isGiftCard());
         $restock = (bool) ($data['restock'] ?? false) && $stockLines !== [];
         // Phase 11: reward points are settled first, then (phase 10, part B) the redeemed gift card; only the rest goes to the card / PayPal.
-        $pointsRefund = min($total, $this->rewardPoints->refundableCents($order));
-        $giftCardRefund = min($total - $pointsRefund, $this->giftCards->refundableCents($order));
+        // Phase 27 (R6): a COD order paid only by advances invoiced nothing but the advance: the refund returns the advance; the
+        // gift card and points it used come back when the order is cancelled (OrderDocuments::cancel).
+        $advancesOnly = $order->paidOnlyAdvances();
+        $pointsRefund = $advancesOnly ? 0 : min($total, $this->rewardPoints->refundableCents($order));
+        $giftCardRefund = $advancesOnly ? 0 : min($total - $pointsRefund, $this->giftCards->refundableCents($order));
         $otherRefund = $total - $pointsRefund - $giftCardRefund;
+        // Phase 27 (R8): a gift card in another currency (the store switched) needs the switch's rate; asked before any provider is called.
+        if ($problem = $this->giftCards->refundProblem($order, $giftCardRefund)) {
+            throw ValidationException::withMessages(['refund' => $problem]);
+        }
         // Phase 8: an order paid through Stripe (phase 10: or PayPal) gets the money back BEFORE the memo is
         // saved: the provider refusing throws a 422 and the transaction keeps nothing. Others: refunded by hand.
         // Phase 14: a COD order's advance went through SSLCommerz: up to what is left of it goes back there first, the rest by hand (cash).
@@ -220,7 +228,8 @@ class Refunds
         $full = $order->refundedCents() >= $order->paidCents() || ($itemsLeft === 0 && $shipping === $limits['shipping_cents']);
         $order->forceFill([
             'payment_status' => $full ? 'refunded' : 'partially_refunded',
-            'status' => $full ? 'closed' : $order->status,
+            // Phase 27 (R6): refunding a COD order's advances doesn't close it: it still holds the goods, gift card and points (cancel it).
+            'status' => $full && ! $advancesOnly ? 'closed' : $order->status,
         ])->save();
 
         $order->history()->create([

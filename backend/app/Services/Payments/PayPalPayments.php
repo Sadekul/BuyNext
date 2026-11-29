@@ -114,10 +114,11 @@ class PayPalPayments
             }
 
             $attempt = $order->payment_attempts + 1;
-            $order->forceFill(['payment_provider' => 'paypal', 'payment_attempts' => $attempt])->save();
-
             // PayPal's approval link is valid for 3 hours, for staff links too.
             $expiresAt = now()->addMinutes((int) config('buynest.paypal.approval_minutes'));
+            // Phase 27 (R7): the window starts before PayPal is asked, so an order whose page couldn't be opened still expires.
+            $order->forceFill(['payment_provider' => 'paypal', 'payment_attempts' => $attempt, 'payment_url' => null,
+                'payment_expires_at' => $expiresAt])->save();
             $page = config('buynest.storefront_url').'/order-confirmation/'.rawurlencode($order->number);
             $storeName = (string) $this->settings->get('store_name');
 

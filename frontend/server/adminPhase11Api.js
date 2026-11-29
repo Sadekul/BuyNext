@@ -87,7 +87,8 @@ const isBoolean = (message) => (value) => (typeof value === 'boolean' ? null : m
 const wholeNumber = (min, max, message) => (value) => (Number.isInteger(value) && value >= min && value <= max ? null : message)
 export const REWARD_SETTING_RULES = {
   enabled: isBoolean('Choose whether reward points are on.'),
-  earnRate: (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000 && decimals(value, 2) ? null : 'Enter the points per 1.00 of the store currency from 0 to 1,000, with at most 2 decimals.'),
+  // Phase 27 (R3): up to 6 decimals (after the switch to taka, 1 point per dollar is 0.009091 points per taka).
+  earnRate: (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000 && decimals(value, 6) ? null : 'Enter the points per 1.00 of the store currency from 0 to 1,000, with at most 6 decimals.'),
   pointValue: (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 100 && decimals(value, 4) ? null : 'Enter the value of one point, above 0 and up to 100, with at most 4 decimals.'),
   minRedeem: wholeNumber(0, 1_000_000, 'Enter a whole number of points from 0 to 1,000,000.'),
   maxPercent: wholeNumber(1, 100, 'Enter a whole percentage from 1 to 100.'),

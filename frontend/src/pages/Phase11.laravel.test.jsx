@@ -523,6 +523,25 @@ describe('reward points (§4)', () => {
     expect(calls(fetchMock, 'GET', '/api/shop/me/rewards')).toHaveLength(1)
   })
 
+  it('phase 27 (R3): a small earn rate reads "1 pt for every …" on the account page', async () => {
+    signIn()
+    mockFetch({
+      ...ME,
+      ...CATALOG(STORE({ rewards: { enabled: true, earn_rate: '0.009091', point_value: '1.1000', min_redeem: 0 } })),
+      'GET /api/shop/me/wishlist': { body: { items: [], shared: false } },
+      'GET /api/shop/me/rewards': { body: { enabled: true, balance: 100, value: 110, pointValue: 1.1, total: 0, page: 1, perPage: 20, lastPage: 1, transactions: [] } },
+    })
+    renderWithProviders(
+      <Routes>
+        <Route path="/account" element={<AccountLayout />}>
+          <Route path="rewards" element={<RewardsPage />} />
+        </Route>
+      </Routes>,
+      { route: '/account/rewards' },
+    )
+    expect(await screen.findByText(/You earn 1 pt for every \$110\.00 you spend/)).toBeInTheDocument()
+  })
+
   it('order details show the points spent and earned', async () => {
     signIn()
     mockFetch({

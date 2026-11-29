@@ -116,7 +116,9 @@ class Checkout
             }
 
             return $this->create($data, $customer, $quote, $admin);
-        });
+            // Phase 27 (R13): the coupon checks are locking reads now; in the rare case MySQL picks this checkout as a deadlock's
+            // victim, the whole (database-only) transaction is run again instead of failing the order (up to 3 tries).
+        }, 3);
 
         // The address book is a convenience: it never stops an order (full book, or already saved: skipped).
         if ($customer && ! empty($data['save_address'])) {

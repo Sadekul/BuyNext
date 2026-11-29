@@ -88,8 +88,10 @@ class Coupon extends Model
      * checkout (which always has the email) checks them again.
      */
     public function problemFor(int $subtotalCents, ?int $customerId = null, ?string $email = null, ?int $groupId = null,
-        bool $hasEligibleLines = true): ?string
+        bool $hasEligibleLines = true, bool $lock = false): ?string
     {
+        // The signed-in shopper's account email (asked only when a check needs it).
+        $accountEmail = fn () => $customerId !== null ? Customer::whereKey($customerId)->value('email') : null;
         if (! $this->is_active) {
             return __('This code is not valid.');
         }
@@ -105,17 +107,16 @@ class Coupon extends Model
         }
         // Phase 19: personal (welcome) codes and first-order-only rules.
         if ($this->issued_to_email !== null || $this->first_order_only) {
-            $shopperEmail = $customerId !== null ? Customer::whereKey($customerId)->value('email') : null;
-            $shopperEmail = mb_strtolower(trim((string) ($shopperEmail ?? $email)));
+            $shopperEmail = mb_strtolower(trim((string) ($accountEmail() ?? $email)));
             if ($this->issued_to_email !== null && $shopperEmail !== '' && $shopperEmail !== mb_strtolower($this->issued_to_email)) {
                 return __('This code isn\'t available for your account.');
             }
             if ($this->first_order_only && ($customerId !== null || $shopperEmail !== '')) {
-                $ordered = Order::where('status', '!=', 'cancelled')
-                    ->where(fn ($q) => $q->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
-                        ->when($shopperEmail !== '', fn ($q) => $q->orWhere('email', $shopperEmail)))
-                    ->exists();
-                if ($ordered) {
+                // Phase 27 (R13): at checkout ($lock, the coupon row already locked) a locking read per index (account, then email), so
+                // a checkout that waited for the coupon's lock sees the order the first one just committed.
+                $ordered = fn (string $column, int|string $value) => Order::where($column, $value)->where('status', '!=', 'cancelled')
+                    ->when($lock, fn ($q) => $q->lockForUpdate())->limit(1)->pluck('id')->isNotEmpty();
+                if (($customerId !== null && $ordered('customer_id', $customerId)) || ($shopperEmail !== '' && $ordered('email', $shopperEmail))) {
                     return __('This code is for your first order only.');
                 }
             }
@@ -135,10 +136,13 @@ class Coupon extends Model
             return __('This code has been fully used.');
         }
         if ($this->usage_limit_per_customer !== null && ($customerId !== null || filled($email))) {
+            // Phase 27 (R13): the account's uses and the uses with its email or the order email (a guest use counts once signed
+            // in); at checkout a locking read after the coupon row's lock, so two checkouts at once can't both pass.
+            $emails = array_values(array_unique(array_filter([mb_strtolower(trim((string) $email)), mb_strtolower(trim((string) $accountEmail()))])));
             $used = $this->redemptions()
-                ->when($customerId !== null,
-                    fn ($q) => $q->where('customer_id', $customerId),
-                    fn ($q) => $q->where('email', mb_strtolower(trim($email))))
+                ->where(fn ($q) => $q->when($customerId !== null, fn ($q) => $q->where('customer_id', $customerId))
+                    ->when($emails !== [], fn ($q) => $q->orWhereIn('email', $emails)))
+                ->when($lock, fn ($q) => $q->lockForUpdate())
                 ->count();
             if ($used >= $this->usage_limit_per_customer) {
                 return __('You\'ve already used this code.');

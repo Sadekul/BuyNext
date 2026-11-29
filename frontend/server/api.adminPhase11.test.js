@@ -302,4 +302,16 @@ describe('Settings → Reward points', () => {
     const bad = await admin('settings', { method: 'PATCH', body: { rewards: { earnRate: -1, pointValue: 0, maxPercent: 0, minRedeem: 1.5 } } })
     expect(Object.keys((await bad.json()).errors).sort()).toEqual(['rewards.earnRate', 'rewards.maxPercent', 'rewards.minRedeem', 'rewards.pointValue'])
   })
+
+  it('phase 27 (R3): keeps up to 6 decimals of the earn rate (0.009091 points per taka after the switch)', async () => {
+    const SETTINGS = { rewards: { enabled: true, earn_rate: '0.009091', point_value: '1.1000', min_redeem: 100, max_percent: 50, signup_bonus: 0, review_bonus: 0 } }
+    const calls = fakeLaravel({ 'GET /api/admin/v1/settings': { body: { data: SETTINGS } }, 'PATCH /api/admin/v1/settings': { body: { data: SETTINGS } } })
+    expect((await (await admin('settings')).json()).rewards).toMatchObject({ earnRate: 0.009091, pointValue: 1.1 })
+    await admin('settings', { method: 'PATCH', body: { rewards: { earnRate: 0.009091 } } })
+    expect(sent(toApi(calls).at(-1))).toEqual({ rewards: { earn_rate: '0.009091' } })
+    await admin('settings', { method: 'PATCH', body: { rewards: { earnRate: 2 } } })
+    expect(sent(toApi(calls).at(-1))).toEqual({ rewards: { earn_rate: '2.00' } })
+    const bad = await admin('settings', { method: 'PATCH', body: { rewards: { earnRate: 0.0000001 } } })
+    expect((await bad.json()).errors['rewards.earnRate'][0]).toMatch(/at most 6 decimals/)
+  })
 })

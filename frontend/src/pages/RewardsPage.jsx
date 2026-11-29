@@ -13,7 +13,7 @@ import { rewardsQuery } from '../queries/customerQueries'
 import { ROUTES } from '../constants/routes'
 import { SITE } from '../constants/site'
 import { formatBasePrice, formatDate, formatNumber } from '../utils/formatters'
-import { REWARD_TYPE_LABELS, formatPoints, rewardTypeLabel } from '../utils/rewards'
+import { REWARD_TYPE_LABELS, earnRule, formatPoints, rewardTypeLabel } from '../utils/rewards'
 import './OrderPages.css'
 import './RewardsPage.css'
 import { useTranslation } from 'react-i18next'
@@ -38,6 +38,7 @@ function RewardsPage() {
 
   const { balance, value, transactions, lastPage } = request.data
   const rewards = settings.rewards
+  const earn = earnRule(rewards) // phase 27 (R3): "1 pt for every ৳110.00" when a point needs more than 1.00
   return (
     <section className="orders rewards" aria-labelledby="rewards-title">
       <title>{`${t('rewards.title')} | ${SITE.name}`}</title>
@@ -54,7 +55,7 @@ function RewardsPage() {
       </div>
       {rewards && (
         <p className="orders__note">
-          {rewards.earnRate > 0 && t('rewards.earn', { points: formatPoints(rewards.earnRate), amount: formatBasePrice(1) })}
+          {earn && t('rewards.earn', { points: formatPoints(earn.points), amount: formatBasePrice(earn.amount) })}
           {rewards.minRedeem > 0 ? t('rewards.useMin', { points: formatPoints(rewards.minRedeem) }) : t('rewards.use')}
         </p>
       )}

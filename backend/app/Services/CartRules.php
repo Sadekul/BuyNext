@@ -40,7 +40,7 @@ class CartRules
         foreach (($lock ? $query->lockForUpdate() : $query)->get() as $rule) {
             $tree ??= CategoryTree::load();
             $eligible = $rule->eligibleLines($lines, $tree);
-            if ($eligible === [] || $rule->problemFor($subtotalCents, $customerId, $email, $group?->id, true)) {
+            if ($eligible === [] || $rule->problemFor($subtotalCents, $customerId, $email, $group?->id, true, $lock)) {
                 continue;
             }
             $discounts = $rule->lineDiscounts($lines, $eligible, $remaining);
@@ -68,7 +68,7 @@ class CartRules
                 $tree ??= CategoryTree::load();
                 $eligible = $record->eligibleLines($lines, $tree);
             }
-            $error = $record ? $record->problemFor($subtotalCents, $customerId, $email, $group?->id, $eligible !== []) : __('This code is not valid.');
+            $error = $record ? $record->problemFor($subtotalCents, $customerId, $email, $group?->id, $eligible !== [], $lock) : __('This code is not valid.');
             if (! $error) {
                 $applied[] = $this->use($record, $record->lineDiscounts($lines, $eligible, $remaining));
                 $coupon = ['code' => $record->code, 'description' => $record->description];

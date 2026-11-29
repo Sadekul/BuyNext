@@ -47,6 +47,19 @@ export function pointsAdjustmentErrors({ points, note }, balance) {
 
 const hasPlaces = (value, places) => Math.abs(value * 10 ** places - Math.round(value * 10 ** places)) < 1e-6
 
+/**
+ * Phase 27 (R3): Settings → Reward points' example, { spend, points, value, percent }: what a spend earns
+ * (counted like the server: floor(cents × millionths ÷ 10^8)), what those points are worth, and the share
+ * given back. The spend is 100, or enough for about 100 points when a point needs more than 1.00
+ * (0.009091 per taka: ৳11,000 → 100 points). null while the fields aren't numbers.
+ */
+export function rewardsExample(rate, worth) {
+  if (!Number.isFinite(rate) || !Number.isFinite(worth) || rate < 0 || worth <= 0) return null
+  const spend = rate > 0 && rate < 1 ? Math.round(100 / rate) : 100
+  const points = Number((BigInt(Math.round(spend * 100)) * BigInt(Math.round(rate * 1_000_000))) / 100_000_000n)
+  return { spend, points, value: Math.round(points * worth * 100) / 100, percent: (rate * worth * 100).toFixed(2) }
+}
+
 /** Settings → Reward points form (text inputs) → { values } or { errors }, like the server's rules. */
 export function rewardSettingsValues(form) {
   const errors = {}
@@ -56,8 +69,9 @@ export function rewardSettingsValues(form) {
     if (!Number.isInteger(value) || value < min || value > max) errors[key] = [message]
     return value
   }
+  // Phase 27 (R3): up to 6 decimals (after the switch to taka at 110, 1 point per dollar is 0.009091 per taka).
   const earnRate = number('earnRate')
-  if (!Number.isFinite(earnRate) || earnRate < 0 || earnRate > 1000 || !hasPlaces(earnRate, 2)) errors.earnRate = [`Enter the points per ${formatMoney(1)} from 0 to 1,000, with at most 2 decimals.`]
+  if (!Number.isFinite(earnRate) || earnRate < 0 || earnRate > 1000 || !hasPlaces(earnRate, 6)) errors.earnRate = [`Enter the points per ${formatMoney(1)} from 0 to 1,000, with at most 6 decimals.`]
   const pointValue = number('pointValue')
   if (!Number.isFinite(pointValue) || pointValue <= 0 || pointValue > 100 || !hasPlaces(pointValue, 4)) errors.pointValue = ['Enter the value of one point, above 0 and up to 100, with at most 4 decimals.']
   const values = {

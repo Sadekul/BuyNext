@@ -32,6 +32,8 @@ class OrderDocuments
      * gives the coupon use back, and writes the history and audit entries.
      * Refused once the order has an invoice (refund it instead), and for
      * statuses that can't move to cancelled. The caller sends the email.
+     * Phase 27 (R6): a COD order whose only invoices are advances, all
+     * refunded, may be cancelled (also a shipped one whose parcel came back).
      * Phase 8: $admin is null when Stripe's payment page expired (webhook);
      * an open Stripe payment page is closed, so it can't be paid any more.
      * Phase 20: $actor names who cancelled when no staff member did ("Customer (SMS link)").
@@ -39,12 +41,10 @@ class OrderDocuments
     public function cancel(Order $order, ?Admin $admin, ?string $note, bool $notify, string $errorKey = 'order', ?string $actor = null): void
     {
         $from = $order->status;
-        if (! $order->canMoveTo('cancelled')) {
-            $label = str_replace('_', ' ', $from);
-            throw ValidationException::withMessages([$errorKey => $from === 'cancelled' ? 'This order is already cancelled.' : "A {$label} order can't be cancelled."]);
-        }
-        if ($order->invoices()->exists()) {
-            throw ValidationException::withMessages([$errorKey => 'This order has been invoiced (paid), so it can\'t be cancelled. Create a refund (credit memo) instead.']);
+        // Phase 27 (R6): fresh documents; a COD order paid only by refunded advances may be cancelled (Order::cancelProblem).
+        $order->unsetRelation('invoices')->unsetRelation('creditMemos')->unsetRelation('shipments');
+        if ($problem = $order->cancelProblem()) {
+            throw ValidationException::withMessages([$errorKey => $problem]);
         }
 
         $order->load('items');

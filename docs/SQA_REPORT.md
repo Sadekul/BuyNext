@@ -580,6 +580,25 @@ Asked by the owner ("fix the bugs") after the full project review ([REVIEW_2026-
 
 Checks: backend 780 (19 new; Pint clean); frontend 1,294 unit tests (6 new); admin 348 (10 new); new `bugfixes` suite 28/28; browser checks on the dev server 2,593 passed and 1 failed (R26), then `launch` alone 158/158; on the production build 2,596 passed and 1 failed (T3), then `reports` alone 113/113 with the fix.
 
+## Phase 27 (money and currency bug fixes, README B33) — 2026-11-30
+
+Asked by the owner ("you should start fixing"): the money bugs from the review ([REVIEW_2026-11-29.md](REVIEW_2026-11-29.md)) and the ones that must be fixed before the store switches to taka; contract: [backend/PHASE27_CONTRACT.md](backend/PHASE27_CONTRACT.md). Two agents: builder A (the currency switch, returns, request limits), builder B (checkout, payments, refunds, gift cards, coupons). Builder B stopped once at the 5-hour usage limit and was resumed after the reset. Every fix began with a test that failed.
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| R3 | High | The switch multiplied the point value by the rate but kept "points per 1.00", so a ৳11,000 order earned points worth ৳12,100 | The earn rate is divided by the rate and kept to 6 decimals (1 ÷ 110 = 0.009091; 2 or 4 decimals would be up to 10% or 1% off); the cashback is 1.00% before and after, existing balances keep their value; the dry run prints both; admin Settings → Rewards accepts 6 decimals and shows "% back"; the storefront says "1 pt for every ৳110.00" |
+| R6 | Medium | A refused cash on delivery order with an online advance could neither be cancelled (it had an invoice) nor refunded beyond the advance, so the gift card money and points were lost | One rule (`Order::cancelProblem()`): an order whose only invoices are advances, all refunded, can be cancelled, which gives back the gift card, points, stock and coupon use once; the advance refund goes back through SSLCommerz; the order stays open after that refund; a shipped COD order whose parcel came back can be cancelled under the same rule; admin "Refund the advance first, then cancel the order." |
+| R7 | Medium | When the payment page couldn't be opened (provider down, amount below its minimum) the order had no payment deadline, so no job ever cancelled it and it held its stock | The deadline is set before calling the provider (all three); new `buynest:payments:expire-stripe` every 5 minutes (asks Stripe first when a session exists) |
+| R8 | Medium | Refunding or cancelling an older dollar order put dollars on a taka gift card as if they were taka | Converted at the rate the switch recorded (`currency_conversions`), noted on the card; no recorded rate → refund refused before any provider call, cancel notifies staff |
+| R13 | Low | A "once per customer" coupon could be used as a guest and again signed in with the same email, or twice by two checkouts at once | Counted by account or email, as locking reads after the coupon lock; checkout retries its transaction up to 3 times on a deadlock |
+| R14 | Low | The cash on delivery fee stayed on an order that a gift card or points paid in full | Priced again without the fee when they cover everything; quote and order agree |
+| R15 | Low | The switch left the COD fee and limit and the welcome coupon amounts in the old currency | Converted with `--round`; every stored money amount inventoried in [CURRENCY.md](CURRENCY.md) (converted, not money, or history that is never converted) |
+| R24 | Low | A refund on an old return showed in the new currency | The return answer gives the order's and refund's currency |
+| R26 | Medium | Request counting on the database cache could deadlock and fail a request (once a guest's "Place order") | `RetryingDatabaseStore`: a deadlock in a cache write is retried up to 3 times with a short random wait, never inside an open transaction, other errors unchanged; no new deadlock errors in the dev log since (the only new entries are the test that simulates one) |
+| R27 | Medium (found, not fixed here) | Gift card amounts are capped at 10,000 in the server, the admin and the sign-in service: a $100 card becomes ৳11,000 after the switch and couldn't be saved | Added to the review for phase 28; **switch to taka only after it** |
+
+Checks: backend 807 (27 new; Pint clean); frontend 1,301 unit tests (7 new); admin 351 (3 new); browser checks on the dev server 2,604 passed, 0 failed; on the production build 2,597 passed, 0 failed.
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ADMIN, mockFetch, withSession } from '../test/mockFetch'
 import { renderApp } from '../test/renderApp'
-import { pointsAdjustmentErrors, refundSplit, rewardSettingsValues } from '../utils/rewards'
+import { pointsAdjustmentErrors, refundSplit, rewardSettingsValues, rewardsExample } from '../utils/rewards'
 import { currencyErrors, isStale, rateAgeDays, toCurrencyValues } from '../utils/currencies'
 import { specificationErrors, toLinkIds, toSpecifications } from '../utils/productLinks'
 import { permissionLabel } from '../utils/permissions'
@@ -32,6 +32,18 @@ describe('helpers', () => {
     expect(rewardSettingsValues(form)).toEqual({ values: { enabled: true, earnRate: 1.5, pointValue: 0.01, minRedeem: 100, maxPercent: 50, signupBonus: 0, reviewBonus: 25 } })
     expect(Object.keys(rewardSettingsValues({ ...form, pointValue: '0', maxPercent: '101', minRedeem: '' }).errors).sort()).toEqual(['maxPercent', 'minRedeem', 'pointValue'])
     expect(permissionLabel('rewards.manage')).toBe("Adjust customers' reward point balances")
+  })
+
+  it('phase 27 (R3): the earn rate takes up to 6 decimals, and the example stays meaningful for a small rate', () => {
+    const form = { enabled: true, earnRate: '0.009091', pointValue: '1.1', minRedeem: '100', maxPercent: '50', signupBonus: '0', reviewBonus: '0' }
+    expect(rewardSettingsValues(form).values.earnRate).toBe(0.009091)
+    expect(rewardSettingsValues({ ...form, earnRate: '0.0000001' }).errors.earnRate[0]).toMatch(/at most 6 decimals/)
+    // 1 point per dollar after the switch to taka at 110: ৳11,000 earns 100 points worth ৳110, 1% back.
+    expect(rewardsExample(0.009091, 1.1)).toEqual({ spend: 11000, points: 100, value: 110, percent: '1.00' })
+    expect(rewardsExample(1, 0.01)).toEqual({ spend: 100, points: 100, value: 1, percent: '1.00' })
+    expect(rewardsExample(1.5, 0.01)).toEqual({ spend: 100, points: 150, value: 1.5, percent: '1.50' })
+    expect(rewardsExample(0, 0.01)).toEqual({ spend: 100, points: 0, value: 0, percent: '0.00' })
+    expect(rewardsExample(Number.NaN, 0.01)).toBeNull()
   })
 
   it('splits a refund: points first, then the gift card, then the payment method', () => {

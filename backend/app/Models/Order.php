@@ -282,6 +282,44 @@ class Order extends Model
         return in_array($status, self::TRANSITIONS[$this->status] ?? [], true);
     }
 
+    /**
+     * Phase 27 (R6): a COD order whose only invoices are advances (the
+     * delivery charge paid online). The gift card and points it used were
+     * never invoiced: a cancel gives them back, a refund returns the advance.
+     */
+    public function paidOnlyAdvances(): bool
+    {
+        return $this->isCod() && $this->invoices->isNotEmpty() && $this->invoices->every(fn (Invoice $invoice) => $invoice->kind === 'advance');
+    }
+
+    /** Phase 27 (R6): a shipped COD order whose latest parcel the courier brought back (refused: returned, or cancelled by the courier). */
+    public function parcelCameBack(): bool
+    {
+        return $this->status === 'shipped' && $this->isCod()
+            && in_array($this->shipments->last()?->delivery_status, ['returned', 'cancelled'], true);
+    }
+
+    /**
+     * Why staff can't cancel this order now (null: they can). Phase 27 (R6):
+     * a COD order paid only by advances can be cancelled once every advance is
+     * refunded (credit memos), also when its refused parcel came back.
+     * Uses the loaded invoices, credit memos and shipments.
+     */
+    public function cancelProblem(): ?string
+    {
+        if (! $this->canMoveTo('cancelled') && ! $this->parcelCameBack()) {
+            return $this->status === 'cancelled' ? 'This order is already cancelled.' : 'A '.str_replace('_', ' ', $this->status).' order can\'t be cancelled.';
+        }
+        if ($this->invoices->isEmpty()) {
+            return null;
+        }
+        if ($this->paidOnlyAdvances()) {
+            return $this->refundedCents() >= $this->paidCents() ? null : 'Refund the advance first, then cancel the order.';
+        }
+
+        return 'This order has been invoiced (paid), so it can\'t be cancelled. Create a refund (credit memo) instead.';
+    }
+
     public function itemCount(): int
     {
         return (int) $this->items->sum('quantity');

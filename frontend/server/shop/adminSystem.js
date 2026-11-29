@@ -443,13 +443,19 @@ export function storeSettings(raw = {}) {
   )
 }
 
+/** Phase 27 (R3): an earn rate as the API writes it: at least 2 decimals, at most 6 (1.5 → "1.50", 0.009091 → "0.009091"). */
+export function earnRateText(value) {
+  const [whole, fraction = ''] = value.toFixed(6).split('.')
+  return `${whole}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`
+}
+
 /** Validated settings changes ({ group: { key: value } }, app names) → the API's names; money as 2-decimal strings. */
 export function toSettingsBody(changes) {
   const apiName = (group, key) => Object.entries(SETTINGS[group]).find(([, name]) => name === key)?.[0]
   const toValue = (key, value) => {
     if (MONEY_SETTINGS.includes(key)) return value.toFixed(2)
-    // Phase 11 §4: like the API answers them ("1.00", "0.0100").
-    if (key === 'earnRate') return value.toFixed(2)
+    // Phase 11 §4: like the API answers them ("1.00", "0.0100"). Phase 27 (R3): the earn rate keeps up to 6 decimals ("0.009091").
+    if (key === 'earnRate') return earnRateText(value)
     if (key === 'pointValue') return value.toFixed(4)
     if (COD_MONEY.includes(key)) return value === null ? null : value.toFixed(2)
     if (key === 'taxRates') return value.map((rate) => ({ country: rate.country, rate: rate.rate.toFixed(2) }))

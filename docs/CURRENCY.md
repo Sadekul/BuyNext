@@ -71,8 +71,9 @@ prices change.
    ```
 
 7. **Check the shop**: a product page, the cart (free-shipping progress), checkout (shipping
-   prices, SSLCommerz offered, PayPal gone), a coupon with a fixed amount, Settings → Shipping
-   and Settings → Reward points in the admin, and an old order (still in dollars).
+   prices, SSLCommerz offered, PayPal gone, the COD fee), a coupon with a fixed amount, Settings →
+   Shipping, Payment methods → Cash on delivery, Marketing → Welcome coupon and Settings → Reward
+   points in the admin, and an old order (still in dollars).
 
 ## What the command converts
 
@@ -82,9 +83,27 @@ Multiplied by the rate and rounded to `--round`:
 - product variants: price (where a variant has its own)
 - catalog price rules with a **fixed** amount (percentages stay)
 - coupons and cart price rules: fixed amounts and minimum subtotals
-- shipping table rates: price and subtotal bands
-- settings: standard / express / next-day shipping prices, the free-shipping threshold,
-  and the reward point value (kept to 4 decimals, not rounded to `--round`)
+- shipping table rates: price and subtotal bands (the delivery zones' charges are table rates too)
+- settings: standard / express / next-day shipping prices, the free-shipping threshold
+- settings (since phase 27): the cash on delivery fee and order limit (an empty limit stays
+  empty), and the welcome coupon's amount when it is a fixed amount (a percentage stays) and its
+  minimum subtotal (an empty minimum stays empty). Welcome codes already sent are coupons, so
+  they are converted with the coupons above.
+
+Reward points (since phase 27): customers keep the same cashback and their points keep their value.
+
+- the **value of a point** is multiplied by the rate (4 decimals, not rounded to `--round`):
+  `0.0100` dollars → `1.1000` taka, so a balance of 500 points stays worth $5 = ৳550;
+- the **earn rate** (points per 1.00 spent) is divided by the rate, kept to 6 decimals:
+  `1.00` point per dollar → `0.009091` points per taka. A ৳11,000 order (was $100) still earns
+  100 points, worth ৳110: 1% back before and after. An earn rate of 0 stays 0; a rate that
+  would round to 0 becomes the smallest one (`0.000001`), so earning stays on.
+- the dry run prints both settings before and after, and the cashback before and after
+  ("Reward points give back 1.00% of the money spent before and 1.00% after.").
+- Settings → Reward points accepts up to 6 decimals for the earn rate; the storefront says a
+  small rate as "1 pt for every ৳110.00".
+- points themselves (balances, history, the sign-up and review bonuses, the fewest points to
+  use) and the share of an order points may pay don't change.
 
 Also changed:
 
@@ -95,7 +114,19 @@ Also changed:
   display currency equal to the new store currency is switched off
 
 **Never touched:** orders, their items, invoices, credit memos, refunds, payment records,
-gift card and reward point history, reports. They are history and keep their own currency.
+gift card and reward point history, reports. They are history and keep their own currency
+(a return's refund too: since phase 27 the return answers carry the order's currency).
+
+**Not money, so not converted:** percentages (tax rates, percent coupons and price rules,
+product and customer group discounts, the share of an order points may pay), points, the COD
+advance setting (it is a choice, "none" or "the delivery charge"; the amount comes from the
+converted delivery charges and fee). Courier payouts have their own currency.
+
+**Check by hand after the switch:** amounts typed into texts (home page, content pages, email and
+SMS templates, product descriptions, e.g. "free delivery over $50") can't be converted
+automatically. Gift card products only accept amounts up to 10,000 in the admin: a converted
+amount above ৳10,000 (a $100 card becomes ৳11,000) has to be lowered before that product can be
+saved again.
 
 ## Safety rules
 

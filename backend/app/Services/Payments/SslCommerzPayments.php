@@ -119,10 +119,12 @@ class SslCommerzPayments
             $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
             $order->loadMissing('items');
             $attempt = $order->payment_attempts + 1;
-            $order->forceFill(['payment_provider' => 'sslcommerz', 'payment_attempts' => $attempt])->save();
+            $minutes = (int) config($forAdmin ? 'buynest.sslcommerz.admin_link_minutes' : 'buynest.sslcommerz.session_minutes');
+            // Phase 27 (R7): the window starts before SSLCommerz is asked, so an order whose page couldn't be opened still expires.
+            $order->forceFill(['payment_provider' => 'sslcommerz', 'payment_attempts' => $attempt, 'payment_url' => null,
+                'payment_expires_at' => now()->addMinutes($minutes)])->save();
             $tranId = self::tranId($order, $attempt);
 
-            $minutes = (int) config($forAdmin ? 'buynest.sslcommerz.admin_link_minutes' : 'buynest.sslcommerz.session_minutes');
             $store = config('buynest.storefront_url');
             $billing = $order->billing_address ?: $order->shipping_address ?: [];
             $shipping = $order->shipping_address ?: [];

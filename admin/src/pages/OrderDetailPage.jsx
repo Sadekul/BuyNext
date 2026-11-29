@@ -10,7 +10,7 @@ import PageHeader from '../components/PageHeader'
 import StatusBadge from '../components/StatusBadge'
 import { ErrorState, Loading } from '../components/States'
 import { formatCount, formatDate, formatDateTime, formatMoney, fullName, storeCode } from '../utils/format'
-import { PAYMENT_METHODS, orderActions, orderSource, orderStatus, paymentStatus, providerName, returnStatus } from '../utils/orders'
+import { PAYMENT_METHODS, onlyAdvancePaid, orderActions, orderSource, orderStatus, paymentStatus, providerName, returnStatus } from '../utils/orders'
 // Phase 10 §2 and §5: PDFs of the documents, gift card lines.
 import { creditMemoPdfUrl, invoicePdfUrl } from '../api/phase10'
 import { PdfLink } from './SalesDocumentsPages'
@@ -669,7 +669,10 @@ function LiveOrderDetailPage() {
                   <p className="field__hint">This cash on delivery order isn't confirmed by phone yet. Confirm it below first, or ship it anyway with a reason.</p>
                 )}
                 {actions.refund && !actions.cancel && ['pending_payment', 'processing'].includes(data.status) && (
-                  <p className="field__hint">This order is paid, so it can't be cancelled: refund it instead.</p>
+                  <p className="field__hint">
+                    {/* Phase 27 (R6): a cash on delivery order paid only its advance: refunding it makes the order cancellable. */}
+                    {onlyAdvancePaid(data) ? 'Refund the advance first, then cancel the order.' : 'This order is paid, so it can\'t be cancelled: refund it instead.'}
+                  </p>
                 )}
               </>
             )}

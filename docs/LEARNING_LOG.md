@@ -443,3 +443,13 @@
 - "Who may give permissions" is itself a permission problem: someone who manages staff must not be able to give anyone, including a new account they control, more than they have themselves
 - Secrets don't belong in logs: a working link stored in the SMS log is a key anyone reading the log can use. Store a masked copy; send the real one
 
+## Phase 27: money and currency bug fixes (2026-11-30)
+
+- Converting a currency is more than multiplying prices: every setting that *means* "per unit of money" must change the other way. The point value went up 110×, so "points per taka" had to go down 110×, or the cashback grows 110× twice over
+- Precision matters for small numbers: 1 ÷ 110 needs 6 decimals to stay within 0.01%; 2 decimals would have made the rate 0.01 (10% off)
+- History is never converted: orders, invoices and refunds keep the currency they happened in, so anything that moves old money (a refund onto a gift card) must convert at the rate recorded on the day of the switch
+- Every money path needs an exit: an order waiting for a payment page that never opened, or a refused parcel with a gift card on it, must be able to end (cancelled, money back) without staff editing the database
+- Refunds go back the way the money came: an advance paid by bKash is refunded through SSLCommerz, not onto a gift card
+- Databases can deadlock when two requests touch the same rows at once; the right answer is a short, limited retry of just that write (never inside an open transaction, never for other errors)
+- "Once per customer" has to recognise the customer however they show up: signed in, or as a guest with the same email
+

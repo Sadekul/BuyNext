@@ -24,6 +24,9 @@ use Illuminate\Validation\ValidationException;
  * - Money: a point is worth rewards.point_value (up to 4 decimals); the
  *   value of N points is round(N × point_value, 2), halves up. Kept in
  *   integers: point_value in ten-thousandths, money in cents.
+ * - Earning: rewards.earn_rate points per 1.00 of the store currency, up to
+ *   6 decimals (phase 27, R3: after the switch to taka at 110, "1 point per
+ *   dollar" becomes 0.009091 points per taka), kept in millionths.
  * - Nothing is earned or spent while rewards.enabled is false (staff
  *   adjustments, cancel returns, and refunds still work).
  */
@@ -49,7 +52,28 @@ class RewardPoints
 
     public function earnRateString(): string
     {
-        return Pricing::format(Pricing::toCents((string) $this->settings->get('rewards_earn_rate', '1.00')));
+        return self::formatEarnRate($this->earnRateMicros());
+    }
+
+    /** Phase 27 (R3): earn_rate in millionths of a point per 1.00 ("1.00" → 1000000, "0.009091" → 9091). */
+    public function earnRateMicros(): int
+    {
+        return self::earnRateToMicros($this->settings->get('rewards_earn_rate', '1.00'));
+    }
+
+    /** An earn rate (number or decimal string, up to 6 decimals) in millionths, rounded halves up. */
+    public static function earnRateToMicros(mixed $rate): int
+    {
+        return max(0, (int) round((float) $rate * 1_000_000, 0, PHP_ROUND_HALF_UP));
+    }
+
+    /** Millionths as the API writes the earn rate: at least 2 decimals, at most 6 (1000000 → "1.00", 9091 → "0.009091"). */
+    public static function formatEarnRate(int $micros): string
+    {
+        $micros = max(0, $micros);
+        $decimals = rtrim(str_pad((string) ($micros % 1_000_000), 6, '0', STR_PAD_LEFT), '0');
+
+        return intdiv($micros, 1_000_000).'.'.str_pad($decimals, 2, '0');
     }
 
     public function minRedeem(): int
@@ -69,12 +93,18 @@ class RewardPoints
         return $cents <= 0 ? 0 : intdiv($cents * 100 + 49, $this->pointValue4());
     }
 
-    /** Points earned by $cents of eligible spend: floor(amount × earn_rate). */
+    /**
+     * Points earned by $cents of eligible spend: floor(amount × earn_rate),
+     * in whole numbers (cents × millionths ÷ 10^8). The spend is split in
+     * two so even the largest rate times a huge order can't overflow.
+     */
     public function pointsEarnedBy(int $cents): int
     {
-        $rate = Pricing::toCents((string) $this->settings->get('rewards_earn_rate', '1.00'));
+        $rate = $this->earnRateMicros();
+        $cents = max(0, $cents);
+        $scale = 100_000_000;
 
-        return intdiv(max(0, $cents) * $rate, 10000);
+        return intdiv($cents, $scale) * $rate + intdiv(($cents % $scale) * $rate, $scale);
     }
 
     /**

@@ -109,7 +109,8 @@ class Settings
         'paper_size' => 'a4',
         'attach_pdf_to_emails' => true,
         'ga4_measurement_id' => null,
-        // Phase 11: reward points (off by default). earn_rate: points per 1.00 of eligible spend; point_value: money per point;
+        // Phase 11: reward points (off by default). earn_rate: points per 1.00 of eligible spend (phase 27: up to 6 decimals, so
+        // the switch to taka can keep the cashback: 1.00 per dollar → 0.009091 per taka at 110); point_value: money per point;
         // max_percent: the share of the grand total points may pay.
         'rewards_enabled' => false,
         'rewards_earn_rate' => '1.00',
@@ -329,7 +330,7 @@ class Settings
             'analytics.ga4_measurement_id' => ['nullable', 'string', 'regex:/^G-[A-Z0-9]{4,12}$/'],
             // Phase 11.
             'rewards.enabled' => ['boolean'],
-            'rewards.earn_rate' => ['numeric', 'decimal:0,2', 'min:0', 'max:1000'],
+            'rewards.earn_rate' => ['numeric', 'decimal:0,6', 'min:0', 'max:1000'], // phase 27 (R3): 6 decimals
             'rewards.point_value' => ['numeric', 'decimal:0,4', 'min:0.0001', 'max:100'],
             'rewards.min_redeem' => ['integer', 'min:0', 'max:1000000'],
             'rewards.max_percent' => ['integer', 'min:1', 'max:100'],
@@ -354,7 +355,7 @@ class Settings
             $key === 'attach_pdf_to_emails' => filter_var($value, FILTER_VALIDATE_BOOLEAN), // phase 10 (part A)
             // Phase 11.
             $key === 'rewards_enabled' => filter_var($value, FILTER_VALIDATE_BOOLEAN),
-            $key === 'rewards_earn_rate' => Pricing::format(Pricing::toCents((string) $value)),
+            $key === 'rewards_earn_rate' => RewardPoints::formatEarnRate(RewardPoints::earnRateToMicros($value)), // "1.00", "0.009091"
             $key === 'rewards_point_value' => number_format(round((float) $value, 4), 4, '.', ''),
             in_array($key, ['rewards_min_redeem', 'rewards_max_percent', 'rewards_signup_bonus', 'rewards_review_bonus'], true) => (int) $value,
             in_array($key, self::MONEY_KEYS, true) => Pricing::format(Pricing::toCents((string) $value)),

@@ -215,6 +215,20 @@ class Pricing
         // Phase 10 (part B): a gift card pays up to the total, but never for other gift cards. Phase 11: what points left.
         [$giftCard, $giftCardCents, $giftCardError] = $this->giftCard($giftCardCode, $lock, $total - $pointsCents, $giftLines);
 
+        // Phase 27 (R14): when points and/or the gift card pay everything but the COD fee, nothing is left to collect: checkout
+        // records the order as paid by them (not cash on delivery), so it is priced without the fee (and so without an advance).
+        if ($codFee > 0 && ($pointsCents > 0 || $giftCardCents > 0)) {
+            $withoutFee = $total - $codFee;
+            $pointsQuote = $this->rewardPoints->quote($rewardsCustomer, $rewardPoints, $withoutFee, max(0, $withoutFee - $giftLines),
+                max(0, $merchandise - $discount), $lock);
+            $cardQuote = $this->giftCard($giftCardCode, $lock, $withoutFee - $pointsQuote[2], $giftLines);
+            if ($withoutFee <= $pointsQuote[2] + $cardQuote[1]) {
+                [$total, $codFee] = [$withoutFee, 0];
+                [$rewards, $points, $pointsCents, $pointsError] = $pointsQuote;
+                [$giftCard, $giftCardCents, $giftCardError] = $cardQuote;
+            }
+        }
+
         // Phase 14: may this cart be paid cash on delivery (zone, limit with the fee), and the advance it would pay online first.
         $zone = $this->zones->find($deliveryZone);
         $codTotal = $total - $codFee + $feeCents;

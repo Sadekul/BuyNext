@@ -27,6 +27,10 @@ Schedule::command('buynest:payments:expire-paypal')->everyFiveMinutes()->without
 // (SSLCommerz is asked about every attempt first, so a payment that went through is recorded instead).
 Schedule::command('buynest:payments:expire-sslcommerz')->everyFiveMinutes()->withoutOverlapping(10)->onOneServer();
 
+// Phase 27 (R7): unpaid Stripe card orders are cancelled once their payment window has passed, also when the payment page
+// could never be opened (Stripe is asked first when there is a page, so a payment that went through is recorded instead).
+Schedule::command('buynest:payments:expire-stripe')->everyFiveMinutes()->withoutOverlapping(10)->onOneServer();
+
 // Phase 10 (part A): the search vocabulary follows catalog changes on its own; this daily
 // run also catches anything changed with plain SQL.
 Schedule::command('buynest:search:reindex')->dailyAt('04:10')->withoutOverlapping(30)->onOneServer();

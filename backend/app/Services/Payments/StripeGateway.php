@@ -47,6 +47,12 @@ class StripeGateway
         return $this->post('checkout/sessions/'.rawurlencode($sessionId).'/expire', [], $idempotencyKey);
     }
 
+    /** Phase 27 (R7): a Checkout Session as Stripe has it now (status open|complete|expired, payment_status, ...). */
+    public function getCheckoutSession(string $sessionId): array
+    {
+        return $this->send('get', 'checkout/sessions/'.rawurlencode($sessionId), [], null);
+    }
+
     /** A refund of $amountCents of the PaymentIntent (Stripe's answer: id, status, ...). */
     public function createRefund(string $paymentIntent, int $amountCents, string $idempotencyKey, array $metadata = []): array
     {
@@ -132,18 +138,25 @@ class StripeGateway
 
     private function post(string $path, array $params, string $idempotencyKey): array
     {
+        return $this->send('post', $path, $params, $idempotencyKey);
+    }
+
+    /** A POST (with its Idempotency-Key) or a GET (phase 27). StripeException's code: Stripe's HTTP status, 0 when unreachable. */
+    private function send(string $method, string $path, array $params, ?string $idempotencyKey): array
+    {
         if (! $this->enabled()) {
             throw new StripeException('Card payments through Stripe are not set up (STRIPE_SECRET_KEY is empty).');
         }
 
         try {
-            $response = Http::withToken((string) config('buynest.stripe.secret_key'))
-                ->withHeaders(['Idempotency-Key' => $idempotencyKey])
+            $request = Http::withToken((string) config('buynest.stripe.secret_key'))
+                ->withHeaders($idempotencyKey !== null ? ['Idempotency-Key' => $idempotencyKey] : [])
                 ->asForm()
                 ->acceptJson()
                 ->connectTimeout(5)
-                ->timeout((int) config('buynest.stripe.timeout_seconds'))
-                ->post(rtrim((string) config('buynest.stripe.api_url'), '/').'/'.$path, self::encode($params));
+                ->timeout((int) config('buynest.stripe.timeout_seconds'));
+            $url = rtrim((string) config('buynest.stripe.api_url'), '/').'/'.$path;
+            $response = $method === 'get' ? $request->get($url) : $request->post($url, self::encode($params));
         } catch (ConnectionException $e) {
             Log::warning('Stripe could not be reached.', ['path' => $path, 'idempotency_key' => $idempotencyKey]);
             throw new StripeException('Stripe could not be reached. Please try again in a moment.');
@@ -172,6 +185,6 @@ class StripeGateway
             ? $error['message']
             : ($response->serverError() ? 'Stripe is having trouble right now. Please try again in a moment.' : 'Stripe refused the request.');
 
-        throw new StripeException($message);
+        throw new StripeException($message, $response->status());
     }
 }

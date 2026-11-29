@@ -9,7 +9,7 @@ import PageHeader from '../components/PageHeader'
 import { ErrorState, Loading } from '../components/States'
 // Phase 11 §4 and §5: reward points and display currencies.
 import CurrenciesEditor from '../components/CurrenciesEditor'
-import { rewardSettingsValues } from '../utils/rewards'
+import { rewardSettingsValues, rewardsExample } from '../utils/rewards'
 // Phase 12 §5: the store currency (read-only) and SSLCommerz.
 import { formatMoney, getStoreCurrency, storeCode } from '../utils/format'
 import { paymentProviderNote } from '../utils/payments'
@@ -798,10 +798,11 @@ function RewardsForm({ saved }) {
   const rate = Number(values.earnRate)
   const worth = Number(values.pointValue)
   // "Spend $100 → 100 points, worth $1.00" (phase 12: in the store currency): the two rates together, in words.
-  const example =
-    Number.isFinite(rate) && Number.isFinite(worth) && rate >= 0 && worth > 0
-      ? `Example: ${formatMoney(100)} of eligible spend earns ${Math.floor(100 * rate).toLocaleString('en-US')} points, worth ${formatMoney(Math.floor(100 * rate) * worth)} on a later order.`
-      : ''
+  // Phase 27 (R3): a bigger spend when a point needs more than 1.00 (৳11,000 → 100 points), and the share given back.
+  const sample = rewardsExample(rate, worth)
+  const example = sample
+    ? `Example: ${formatMoney(sample.spend)} of eligible spend earns ${sample.points.toLocaleString('en-US')} points, worth ${formatMoney(sample.value)} on a later order (${sample.percent}% back).`
+    : ''
   return (
     <SettingsGroup
       group="rewards"
@@ -818,8 +819,8 @@ function RewardsForm({ saved }) {
         When off, nothing is earned or spent and shoppers don't see points. Balances are kept.
       </p>
       <div className="form__grid">
-        <Field label={`Points per ${formatMoney(1)} spent`} error={err(errors, 'earnRate')} hint="Rounded down per order. 0 = no points for orders.">
-          {(a11y) => <input {...a11y} type="number" inputMode="decimal" min="0" step="0.01" value={values.earnRate} onChange={set('earnRate')} />}
+        <Field label={`Points per ${formatMoney(1)} spent`} error={err(errors, 'earnRate')} hint="Rounded down per order; up to 6 decimals (0.01 = 1 point per 100). 0 = no points for orders.">
+          {(a11y) => <input {...a11y} type="number" inputMode="decimal" min="0" step="any" value={values.earnRate} onChange={set('earnRate')} />}
         </Field>
         <Field label={`Value of 1 point (${storeCode()})`} error={err(errors, 'pointValue')} hint="What a point takes off at checkout, like 0.01.">
           {(a11y) => <input {...a11y} type="number" inputMode="decimal" min="0" step="0.0001" value={values.pointValue} onChange={set('pointValue')} />}

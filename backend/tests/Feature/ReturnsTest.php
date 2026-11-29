@@ -234,6 +234,26 @@ class ReturnsTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('errors.return_number.0', 'This return doesn\'t belong to the order.');
     }
 
+    /** Phase 27 (R24): a return's order and refund say their currency, so an old dollar refund stays in dollars after the switch to taka. */
+    public function test_a_return_gives_the_currency_of_its_order_and_refund(): void
+    {
+        [$number, $mug] = $this->shippedOrder();
+        $rma = $this->request($number, [$mug => 1])->json('data.number');
+        $this->patchReturn($rma, ['status' => 'approved'])->assertOk();
+        $this->patchReturn($rma, ['status' => 'received', 'restock' => true])->assertOk();
+        $this->asAdmin($this->admin, 'POST', "/api/admin/v1/orders/{$number}/credit-memos", [
+            'items' => [['order_item_id' => $mug, 'quantity' => 1]], 'return_number' => $rma,
+        ])->assertCreated();
+        $this->assertSame('USD', Order::where('number', $number)->value('currency'));
+
+        config(['buynest.store.currency' => 'BDT']); // the store switched to taka afterwards
+        $this->asAdmin($this->headers, 'GET', "/api/v1/returns/{$rma}")->assertOk()
+            ->assertJsonPath('data.order.currency', 'USD')->assertJsonPath('data.credit_memo.currency', 'USD')
+            ->assertJsonPath('data.credit_memo.total', '10.00');
+        $this->asAdmin($this->admin, 'GET', "/api/admin/v1/returns/{$rma}")->assertOk()
+            ->assertJsonPath('data.order.currency', 'USD')->assertJsonPath('data.credit_memo.currency', 'USD');
+    }
+
     public function test_a_return_not_restocked_on_receipt_is_restocked_by_the_memo(): void
     {
         [$number, $mug] = $this->shippedOrder();

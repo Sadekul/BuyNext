@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Services\Audit;
 use App\Services\CatalogRules;
 use App\Services\Pricing;
+use App\Services\RewardPoints;
 use App\Services\Settings;
 use App\Support\Currency;
 use Illuminate\Console\Command;
@@ -34,15 +35,22 @@ class ConvertCurrency extends Command
 
     protected $description = 'Convert every stored price to a new store currency (orders and documents are left alone)';
 
-    /** Settings that are money, converted with --round. */
-    private const MONEY_SETTINGS = ['standard_price', 'express_price', 'next_day_price', 'free_shipping_threshold'];
+    /**
+     * Settings that are money, converted with --round. Phase 27 (R15): the COD
+     * fee too; the COD limit and the welcome coupon's amounts are converted
+     * below (they can be empty, and a percent coupon's value isn't money).
+     */
+    private const MONEY_SETTINGS = ['standard_price', 'express_price', 'next_day_price', 'free_shipping_threshold', 'cod_fee'];
 
     private string $rate;
 
     private int $stepCents;
 
-    /** Up to three before/after examples per kind, for the report. */
+    /** Up to three before/after examples per kind (every setting), for the report. */
     private array $examples = [];
+
+    /** Phase 27 (R3): the reward points' cashback before and after, for the report. */
+    private ?string $rewardsLine = null;
 
     public function handle(Settings $settings, Audit $audit, CatalogRules $rules): int
     {
@@ -103,6 +111,9 @@ class ConvertCurrency extends Command
                 $this->line("  {$row}");
             }
         }
+        if ($this->rewardsLine) {
+            $this->line($this->rewardsLine);
+        }
         $this->info($dryRun ? 'Dry run finished: nothing was changed.' : "Done. Prices are now in {$to}. Clear the caches (php artisan optimize:clear) and check the shop.");
 
         return self::SUCCESS;
@@ -156,9 +167,36 @@ class ConvertCurrency extends Command
 
     private function example(string $what, string $label, mixed $before, mixed $after): void
     {
-        if (count($this->examples[$what] ?? []) < 3) {
+        // Every setting is listed (there are only a few); other kinds show three examples.
+        if ($what === 'Settings' || count($this->examples[$what] ?? []) < 3) {
             $this->examples[$what][] = "{$label}: {$before} → {$after}";
         }
+    }
+
+    /**
+     * Phase 27 (R3): reward points keep their value and their cashback. A
+     * point is worth `rate` times more (4 decimals: $0.01 → ৳1.1000), so a
+     * balance keeps its value; the earn rate (points per 1.00) is divided by
+     * the rate (6 decimals: 1.00 per dollar → 0.009091 per taka), so
+     * earn rate × point value, the share of the money spent given back,
+     * stays the same. An earn rate above 0 stays above 0.
+     */
+    private function rewardSettings(Settings $settings): array
+    {
+        $rate = (float) $this->rate;
+        $pointValue = (float) $settings->get('rewards_point_value', '0.0100');
+        $newPointValue = max(0.0001, round($pointValue * $rate, 4));
+        $earnMicros = RewardPoints::earnRateToMicros($settings->get('rewards_earn_rate', '1.00'));
+        $newEarnMicros = $earnMicros === 0 ? 0 : max(1, (int) round($earnMicros / $rate, 0, PHP_ROUND_HALF_UP));
+        // Cashback in percent: points per 1.00 × the value of a point × 100.
+        $cashback = fn (int $micros, float $value) => number_format($micros / 1_000_000 * $value * 100, 2, '.', '');
+        $this->rewardsLine = 'Reward points give back '.$cashback($earnMicros, $pointValue).'% of the money spent before and '
+            .$cashback($newEarnMicros, $newPointValue).'% after.';
+
+        return [
+            'rewards_earn_rate' => RewardPoints::formatEarnRate($newEarnMicros),
+            'rewards_point_value' => number_format($newPointValue, 4, '.', ''),
+        ];
     }
 
     /** Converts everything; returns table => rows changed. */
@@ -230,15 +268,25 @@ class ConvertCurrency extends Command
             $counts['shipping_rates']++;
         }
 
-        // Settings: flat shipping prices, the free-shipping threshold, and the reward point value (4 decimals, not rounded to the step).
+        // Settings: flat shipping prices, the free-shipping threshold, the COD fee, and (phase 27, R15) the COD limit and
+        // a fixed welcome coupon's value and minimum, all rounded to the step; then the reward points (R3).
         $values = [];
         foreach (self::MONEY_SETTINGS as $key) {
             $values[$key] = $this->money($settings->get($key, '0'));
-            $this->example('Settings', $key, $settings->get($key), $values[$key]);
         }
-        $pointValue = (float) $settings->get('rewards_point_value', '0.0100');
-        $values['rewards_point_value'] = number_format(max(0.0001, round($pointValue * (float) $this->rate, 4)), 4, '.', '');
-        $this->example('Settings', 'rewards_point_value', $settings->get('rewards_point_value'), $values['rewards_point_value']);
+        if ($settings->get('cod_max_order_total') !== null) {
+            $values['cod_max_order_total'] = $this->money($settings->get('cod_max_order_total'));
+        }
+        if ($settings->get('welcome_coupon_type') === 'fixed') {
+            $values['welcome_coupon_value'] = $this->money($settings->get('welcome_coupon_value'));
+        }
+        if ($settings->get('welcome_coupon_min_subtotal') !== null) {
+            $values['welcome_coupon_min_subtotal'] = $this->money($settings->get('welcome_coupon_min_subtotal'));
+        }
+        $values += $this->rewardSettings($settings);
+        foreach ($values as $key => $value) {
+            $this->example('Settings', $key, $settings->get($key), $value);
+        }
         foreach ($values as $key => $value) {
             DB::table('settings')->updateOrInsert(['key' => $key], ['value' => json_encode($value), 'updated_at' => $now]);
             DB::table('settings')->where('key', $key)->whereNull('created_at')->update(['created_at' => $now]);

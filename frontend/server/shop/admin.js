@@ -214,6 +214,8 @@ export function adminOrderDetail(raw) {
     createdByAdmin: typeof raw.created_by_admin?.name === 'string' ? raw.created_by_admin.name : null,
     returns: (Array.isArray(raw.returns) ? raw.returns : []).map((entry) => ({ number: entry.number, status: entry.status, itemCount: entry.items_count ?? null, createdAt: entry.created_at ?? null })),
     returnEligibility: returnEligibility(raw.return_eligibility),
+    // Phase 27 (R6): whether staff may cancel it now (a COD order whose advances were all refunded can be); only when the API says.
+    ...(typeof raw.can_cancel === 'boolean' && { canCancel: raw.can_cancel }),
     // Phase 8: Stripe provider, reference, paid at, and the payment link (phase 10: PayPal too).
     payment: adminPayment(raw.payment),
     // Phase 10 §5: what a redeemed gift card paid ({ last4, amount } | null), and the cards this order bought.

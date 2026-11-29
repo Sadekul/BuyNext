@@ -114,10 +114,12 @@ class StripePayments
             // Counted before the call: each try has its own idempotency key, so a retry after a
             // timeout never reuses a key with different parameters (Stripe refuses that).
             $attempt = $order->payment_attempts + 1;
-            $order->forceFill(['payment_provider' => 'stripe', 'payment_attempts' => $attempt])->save();
-
             $minutes = (int) config($forAdmin ? 'buynest.stripe.admin_link_minutes' : 'buynest.stripe.checkout_minutes');
             $expiresAt = now()->addMinutes($minutes);
+            // Phase 27 (R7): the payment window starts before Stripe is asked, so an order whose page couldn't be opened
+            // still expires (buynest:payments:expire-stripe) and gives its stock back. No page link until Stripe answers.
+            $order->forceFill(['payment_provider' => 'stripe', 'payment_attempts' => $attempt, 'payment_url' => null,
+                'payment_expires_at' => $expiresAt])->save();
             $page = config('buynest.storefront_url').'/order-confirmation/'.rawurlencode($order->number);
             // Phase 10 (part B): a gift card may have paid part of it; Stripe charges the rest.
             $cents = $order->dueCents();
@@ -330,6 +332,83 @@ class StripePayments
         app(Sms::class)->paid($order);
 
         return 'paid';
+    }
+
+    /**
+     * Phase 27 (R7): cancels unpaid card orders whose payment window has
+     * passed (the scheduled buynest:payments:expire-stripe). Stripe's
+     * checkout.session.expired webhook usually comes first; this catches
+     * orders whose page was never opened (Stripe refused or couldn't be
+     * reached) and missed webhooks. An order with a session is checked with
+     * Stripe first: paid meanwhile → recorded; still open → left alone.
+     *
+     * @return array<string, int> outcome => count
+     */
+    public function expireStale(): array
+    {
+        $ids = Order::where('payment_method', 'card')->where('payment_provider', 'stripe')
+            ->where('payment_status', 'unpaid')->where('status', 'pending_payment')
+            ->whereNotNull('payment_expires_at')->where('payment_expires_at', '<', now())
+            ->orderBy('id')->limit(500)->pluck('id');
+
+        $counts = [];
+        foreach ($ids as $id) {
+            try {
+                $outcome = $this->expireOne($id);
+            } catch (Throwable $e) {
+                report($e);
+                $outcome = 'failed';
+            }
+            $counts[$outcome] = ($counts[$outcome] ?? 0) + 1;
+        }
+
+        return $counts;
+    }
+
+    private function expireOne(int $id): string
+    {
+        $mail = null;
+        $outcome = DB::transaction(function () use ($id, &$mail) {
+            $order = Order::whereKey($id)->lockForUpdate()->first();
+            // Checked again under the lock: paid, cancelled, or given a new page meanwhile → nothing to do.
+            if (! $order || $order->payment_status !== 'unpaid' || $order->status !== 'pending_payment'
+                || $order->payment_method !== 'card' || ! $order->payment_expires_at?->isPast()) {
+                return 'skipped';
+            }
+
+            if ($this->enabled() && $order->payment_session_id) {
+                try {
+                    $session = $this->gateway->getCheckoutSession($order->payment_session_id);
+                    if (($session['status'] ?? null) === 'complete') {
+                        // Paid (recorded now), or a delayed method still on its way (its webhook follows).
+                        return ($session['payment_status'] ?? null) === 'paid' ? $this->paid($session, $mail) : 'skipped';
+                    }
+                    if (($session['status'] ?? null) === 'open') {
+                        return 'skipped'; // Stripe expires it and tells us (webhook)
+                    }
+                } catch (StripeException $e) {
+                    if ($e->getCode() !== 404) {
+                        return 'skipped'; // unreachable or refused: asked again on the next run
+                    }
+                    // Not found: the page never existed for this key.
+                }
+            }
+
+            $order->forceFill(['payment_url' => null])->save();
+            $this->documents->cancel($order, null, 'Payment not completed: the secure payment page expired. Order cancelled; items returned to stock.', true);
+            $mail = [$order->email, new PaymentNotCompletedMail($order)];
+
+            return 'cancelled';
+        });
+        if ($mail) {
+            try {
+                Mail::to($mail[0])->send($mail[1]);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+
+        return $outcome;
     }
 
     /** @param array{0: string, 1: Mailable}|null $mail */

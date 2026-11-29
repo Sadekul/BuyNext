@@ -83,8 +83,11 @@ class ReturnResource extends JsonResource
                 'status' => $order->status,
                 'payment_status' => $order->payment_status,
                 'placed_at' => $order->placed_at?->toIso8601ZuluString(),
+                'currency' => $order->currencyCode(), // phase 27 (R24): an old order keeps its currency after the store switches
             ] : null,
-            'credit_memo' => $memo ? ['number' => $memo->number, 'total' => $memo->total, 'created_at' => $memo->created_at?->toIso8601ZuluString()] : null,
+            // Phase 27 (R24): a credit memo is in its order's currency (like CreditMemoResource).
+            'credit_memo' => $memo ? ['number' => $memo->number, 'total' => $memo->total, 'currency' => $order?->currencyCode() ?? 'USD',
+                'created_at' => $memo->created_at?->toIso8601ZuluString()] : null,
             'allowed_transitions' => $this->forCustomer ? [] : array_values(array_diff(OrderReturn::TRANSITIONS[$this->status] ?? [], ['refunded'])),
             'can_refund' => ! $this->forCustomer && $this->status === 'received',
         ];

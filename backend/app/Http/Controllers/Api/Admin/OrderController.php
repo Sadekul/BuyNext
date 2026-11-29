@@ -151,14 +151,16 @@ class OrderController extends Controller
             $to = $data['status'] ?? $from;
             $markPaid = ($data['payment_status'] ?? null) === 'paid' && ! $order->invoices()->exists();
 
-            if ($to !== $from && ! $order->canMoveTo($to)) {
+            // Phase 27 (R6): a shipped COD order whose refused parcel came back may be cancelled too.
+            if ($to !== $from && ! $order->canMoveTo($to) && ! ($to === 'cancelled' && $order->parcelCameBack())) {
                 throw ValidationException::withMessages(['status' => $this->transitionError($from, $to)]);
             }
             if ($markPaid && ($to === 'cancelled' || $from === 'cancelled')) {
                 throw ValidationException::withMessages(['payment_status' => 'A cancelled order can\'t be marked paid.']);
             }
-            if ($to === 'cancelled' && $from !== 'cancelled' && $order->invoices()->exists()) {
-                throw ValidationException::withMessages(['status' => 'This order has been invoiced (paid), so it can\'t be cancelled. Create a refund (credit memo) instead.']);
+            // Invoiced: refund it instead. Phase 27 (R6): unless it is a COD order whose advances were all refunded.
+            if ($to === 'cancelled' && $from !== 'cancelled' && ($problem = $order->cancelProblem())) {
+                throw ValidationException::withMessages(['status' => $problem]);
             }
             $collect = isset($data['collected_amount']);
             if ($to === $from && ! $markPaid && blank($note) && ! $collect) {

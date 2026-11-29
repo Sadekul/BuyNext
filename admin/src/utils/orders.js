@@ -52,14 +52,18 @@ export function orderActions(order) {
     deliver: order.status === 'shipped',
     // Phase 14: + partly paid (an advance or part of the cash was taken).
     refund: ['paid', 'partially_refunded', 'partially_paid'].includes(order.paymentStatus),
-    // Once paid, money has to go back with a refund instead.
-    cancel: ['pending_payment', 'processing'].includes(order.status) && !invoiced,
+    // Once paid, money has to go back with a refund instead. Phase 27 (R6): the API's canCancel when it sends one (a cash on
+    // delivery order whose advance was refunded can be cancelled, also when its refused parcel came back).
+    cancel: typeof order.canCancel === 'boolean' ? order.canCancel : ['pending_payment', 'processing'].includes(order.status) && !invoiced,
     // Phase 6: returns are for shipped or delivered orders with something left to return; staff may override the window.
     return: order.returnEligibility
       ? order.returnEligibility.eligible || order.returnEligibility.code === 'window_closed'
       : ['shipped', 'delivered'].includes(order.status) && shipped,
   }
 }
+
+/** Phase 27 (R6): a cash on delivery order whose only payment so far is its advance (no cash collected yet). */
+export const onlyAdvancePaid = (order) => order.paymentMethod === 'cod' && (order.advancePaid ?? 0) > 0 && !(order.codCollection?.amount > 0)
 
 /** Phase 8: paid by card through Stripe, so refunds go back to the card through Stripe. */
 export const paidThroughStripe = (order) => order.payment?.provider === 'stripe' && Boolean(order.payment.reference || order.payment.paidAt)

@@ -147,6 +147,21 @@ describe('returns (/api/shop/orders/:number/returns, /api/shop/returns)', () => 
     })
   })
 
+  it('phase 27 (R24): a refund keeps the currency of its order after the store switches to taka', async () => {
+    const usd = {
+      ...API_RETURN, status: 'refunded', resolution: 'refund',
+      order: { ...API_RETURN.order, currency: 'USD' },
+      credit_memo: { number: 'CM-100001', total: '12.50', currency: 'USD', created_at: '2026-11-17T10:00:00Z' },
+    }
+    fakeUpstream({ 'GET /api/v1/returns/RMA-100001': { body: { data: usd } } })
+    expect((await (await shop('returns/RMA-100001', { cookie: SIGNED_IN })).json()).refund).toEqual({
+      number: 'CM-100001', total: 12.5, createdAt: '2026-11-17T10:00:00Z', currency: 'USD',
+    })
+    // Only the order's currency given (the memo is in it): still dollars.
+    fakeUpstream({ 'GET /api/v1/returns/RMA-100001': { body: { data: { ...usd, credit_memo: { ...usd.credit_memo, currency: undefined } } } } })
+    expect((await (await shop('returns/RMA-100001', { cookie: SIGNED_IN })).json()).refund.currency).toBe('USD')
+  })
+
   it('lists returns a page at a time', async () => {
     const summary = { number: 'RMA-100001', order_number: 'BN-100001', status: 'requested', reason: 'Damaged', resolution: null, items_count: 2, created_at: '2026-11-16T10:00:00Z' }
     const calls = fakeUpstream({ 'GET /api/v1/returns': { body: { data: [summary], meta: { total: 1, current_page: 2, per_page: 10, last_page: 2 } } } })
