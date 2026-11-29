@@ -256,6 +256,8 @@ export function adminReview(raw) {
     updatedAt: raw.updated_at ?? null,
     // Phase 22: the shopper's photos (hidden ones too), each loaded through the admin service.
     photos: reviewPhotos(raw.photos, raw.id),
+    // Phase 24: when the customer last edited the review (an ISO string), or null if never.
+    editedAt: typeof raw.edited_at === 'string' && raw.edited_at !== '' ? raw.edited_at : null,
   }
 }
 
@@ -353,9 +355,10 @@ export const laravelCatalogData = {
   },
 
   async listReviews(token, filters, request) {
-    const { q, productId, hasPhotos, ...rest } = filters
+    const { q, productId, hasPhotos, edited, ...rest } = filters
     // Phase 22: has_photos=1 = reviews with at least one photo (hidden or not).
-    const result = await call(`/reviews?${listParams({ ...rest, product_id: productId, search: q, has_photos: hasPhotos ? 1 : undefined })}`, token, request)
+    // Phase 24: edited=1 = reviews their author has edited.
+    const result = await call(`/reviews?${listParams({ ...rest, product_id: productId, search: q, has_photos: hasPhotos ? 1 : undefined, edited: edited ? 1 : undefined })}`, token, request)
     return answer(result, [200], (data) => ({
       reviews: listOf(data).map(adminReview),
       total: data?.meta?.total ?? listOf(data).length,

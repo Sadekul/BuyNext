@@ -107,6 +107,9 @@ class ContentController extends Controller
             // Phase 19: the welcome coupon the newsletter and sign-up may promise ({ type, value, label, min_subtotal,
             // valid_days, first_order_only, triggers }), or null while it is off.
             'welcome_offer' => app(WelcomeCoupons::class)->offer(),
+            // Phase 24: whether new and edited reviews wait for approval (Settings → Catalog), so the edit form can
+            // say "will be checked before it shows in the store again" before the customer saves.
+            'reviews_require_approval' => (bool) $settings->get('reviews_require_approval'),
             // Phase 22: whether the review form offers photos, how many, and how large each may be.
             'review_photos' => [
                 'enabled' => (bool) $settings->get('review_photos_enabled'),

@@ -88,7 +88,7 @@ export function deleteStockAlert(id) {
 
 /**
  * Phase 23: GET /api/shop/me/reviews?page&productId → { reviews: [{ id, status (pending | approved | rejected),
- * rating, title, comment, date, verifiedPurchase, product: { id, name, thumbnail, available } | null,
+ * rating, title, comment, date, editedAt (phase 24: ISO | null), verifiedPurchase, product: { id, name, thumbnail, available } | null,
  * photos: [{ id, url, width, height, hidden }] }], page, pages, total } (newest first, 10 a page).
  */
 export function getMyReviews({ page = 1, productId, signal } = {}) {
@@ -98,6 +98,24 @@ export function getMyReviews({ page = 1, productId, signal } = {}) {
 /** Phase 23: DELETE /api/shop/me/reviews/:id → { deleted: true }. */
 export function deleteMyReview(id) {
   return apiClient.delete(`/api/shop/me/reviews/${encodeURIComponent(id)}`, SHOP)
+}
+
+/**
+ * Phase 24: PATCH /api/shop/me/reviews/:id → { review } (the my-review item, with `editedAt`).
+ * The stars, title and text as JSON; with photos to add, a form upload (rating, title,
+ * comment, photos[]) that gets a minute on a slow mobile connection. The server decides
+ * the new status ("pending" or "approved"); an unchanged save changes nothing.
+ * ApiError 422 fieldErrors: rating, title, comment, photos, photos.N (or `review`: nothing to change).
+ */
+export function updateMyReview(id, { rating, title, comment, photos = [] }) {
+  const path = `/api/shop/me/reviews/${encodeURIComponent(id)}`
+  if (photos.length === 0) return apiClient.patch(path, { rating, title: title || null, comment }, SHOP)
+  const form = new FormData()
+  form.append('rating', String(rating))
+  form.append('title', title || '')
+  form.append('comment', comment)
+  for (const photo of photos) form.append('photos[]', photo, photo.name)
+  return apiClient.patch(path, form, { ...SHOP, timeoutMs: 60_000 })
 }
 
 /** Phase 23: DELETE /api/shop/me/reviews/:id/photos/:photoId → { review } (the photos left). */

@@ -116,6 +116,7 @@
   "reviews": {
     "empty": "No reviews yet.",
     "verified": "Verified purchase",
+    "edited": "Edited {{date}}",
     "withPhotos": "With photos ({{count}})",
     "anonymous": "a customer",
     "photosOf": "Photos from {{name}}'s review",
@@ -155,7 +156,7 @@
     "photoPreview": "Photo {{number}}: {{name}}",
     "removePhoto": "Remove photo {{number}}",
     "photoError": "Photo {{number}}: {{message}}",
-    "alreadyReviewed": "You've already reviewed this product. <page>See it in My reviews</page>.",
+    "alreadyReviewed": "You've already reviewed this product. <page>See or edit it in My reviews</page>.",
     "yourReviewStatus": "Your review:"
   },
   "reviewStatus": {

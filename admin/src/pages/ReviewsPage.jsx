@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { LuBadgeCheck, LuCheck, LuCircleCheck, LuCircleX, LuClock, LuSearch, LuStar, LuTrash2, LuX } from 'react-icons/lu'
+import { LuBadgeCheck, LuCheck, LuCircleCheck, LuCircleX, LuClock, LuPencilLine, LuSearch, LuStar, LuTrash2, LuX } from 'react-icons/lu'
 import { adminKeys, bulkReviews, deleteReview, getReviews, updateReview, updateReviewPhoto } from '../api/admin'
 import { useAdminAuth } from '../auth/useAdminAuth'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -32,6 +32,11 @@ const DONE = { approved: 'approved', rejected: 'rejected', pending: 'set back to
  * Phase 22: a review's photos are shown as thumbnails (components/ReviewPhotos.jsx),
  * each can be hidden from the store on its own, and "With photos" lists only
  * reviews that have at least one (hidden or not).
+ *
+ * Phase 24: customers can edit their reviews. An edited review carries an
+ * "Edited" badge (the date it was edited is in its tooltip and read out to
+ * screen readers), and Changes → "Edited by the customer" (?edited=1) lists
+ * only those.
  */
 function ReviewsPage() {
   const [params, setParams] = useSearchParams()
@@ -43,13 +48,14 @@ function ReviewsPage() {
   const productId = params.get('productId') ?? ''
   const q = params.get('q') ?? ''
   const hasPhotos = params.get('hasPhotos') === '1'
+  const edited = params.get('edited') === '1'
   const skip = Number(params.get('skip')) || 0
   const [draft, setDraft] = useState(q)
   const [notice, setNotice] = useState(null)
   const [toDelete, setToDelete] = useState(null)
   const noticeRef = useRef(null)
 
-  const query = { status, rating, productId, q, hasPhotos: hasPhotos ? 'true' : '', skip, limit: LIMIT }
+  const query = { status, rating, productId, q, hasPhotos: hasPhotos ? 'true' : '', edited: edited ? 'true' : '', skip, limit: LIMIT }
   const pageKey = JSON.stringify(query)
   const [selection, setSelection] = useState({ pageKey, ids: [] })
   const selectedIds = selection.pageKey === pageKey ? selection.ids : []
@@ -118,7 +124,7 @@ function ReviewsPage() {
     setParams(next)
   }
 
-  const filtered = Boolean(status || rating || productId || q || hasPhotos)
+  const filtered = Boolean(status || rating || productId || q || hasPhotos || edited)
   return (
     <>
       <title>Reviews | BuyNest Admin</title>
@@ -176,6 +182,13 @@ function ReviewsPage() {
           <select value={hasPhotos ? '1' : ''} onChange={(event) => update({ hasPhotos: event.target.value, skip: 0 })}>
             <option value="">Any</option>
             <option value="1">With photos</option>
+          </select>
+        </label>
+        <label className="toolbar__select">
+          <span>Changes</span>
+          <select value={edited ? '1' : ''} onChange={(event) => update({ edited: event.target.value, skip: 0 })}>
+            <option value="">Any</option>
+            <option value="1">Edited by the customer</option>
           </select>
         </label>
         <label className="toolbar__select">
@@ -281,6 +294,12 @@ function ReviewsPage() {
                           <StatusBadge tone="info" label="Verified purchase" icon={LuBadgeCheck} />
                         </>
                       )}
+                      {review.editedAt && (
+                        <>
+                          {' '}
+                          <EditedBadge editedAt={review.editedAt} />
+                        </>
+                      )}
                     </td>
                     <td>
                       {review.productId ? <Link to={`/products/${review.productId}`}>{review.productName || `Product #${review.productId}`}</Link> : review.productName}
@@ -331,6 +350,22 @@ function ReviewsPage() {
         onCancel={() => setToDelete(null)}
       />
     </>
+  )
+}
+
+/**
+ * Phase 24: "Edited" on a review its author changed. Sighted mouse users get
+ * the date as a tooltip; screen readers hear the whole sentence, because a
+ * tooltip alone is not announced.
+ */
+function EditedBadge({ editedAt }) {
+  const description = `Edited by the customer on ${formatDate(editedAt)}`
+  return (
+    <span className="status status--neutral" title={description}>
+      <LuPencilLine aria-hidden="true" />
+      <span aria-hidden="true">Edited</span>
+      <span className="visually-hidden">{description}</span>
+    </span>
   )
 }
 

@@ -139,6 +139,8 @@ Route::prefix('v1')->group(function () {
         Route::get('me/reviews', [MyReviewController::class, 'index']);
         Route::get('me/reviews/{id}/photos/{photo}', [MyReviewController::class, 'photo'])->whereNumber(['id', 'photo']);
         Route::delete('me/reviews/{id}', [MyReviewController::class, 'destroy'])->whereNumber('id')->middleware('throttle:reviews');
+        // Phase 24: the author edits their review (JSON or multipart with photos[] to add).
+        Route::patch('me/reviews/{id}', [MyReviewController::class, 'update'])->whereNumber('id')->middleware('throttle:reviews');
         Route::delete('me/reviews/{id}/photos/{photo}', [MyReviewController::class, 'destroyPhoto'])->whereNumber(['id', 'photo'])->middleware('throttle:reviews');
         // End of phase 9 part B store routes (signed in).
     });

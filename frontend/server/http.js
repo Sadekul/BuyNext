@@ -149,11 +149,13 @@ export async function readLimitedBody(request, maxBytes) {
 /**
  * Sends an already-read multipart body to the Laravel API as it came (same
  * Content-Type and boundary). Resolves to { status, data } like laravel().
+ * Phase 24: `method` PATCH for an edited review with new photos (PHP reads a
+ * multipart PATCH body through request_parse_body, so no method spoofing).
  */
-export async function laravelMultipart(path, { token, request, contentType, bytes, timeout = 60_000 }) {
+export async function laravelMultipart(path, { token, request, contentType, bytes, method = 'POST', timeout = 60_000 }) {
   try {
     const response = await fetch(`${laravelBase()}${path}`, {
-      method: 'POST',
+      method,
       headers: { Accept: 'application/json', 'Content-Type': contentType, ...(token && { Authorization: `Bearer ${token}` }), ...languageHeaders(request, path), ...bffHeaders(request) },
       body: bytes,
       signal: AbortSignal.timeout(timeout),

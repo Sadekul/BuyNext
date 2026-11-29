@@ -400,3 +400,12 @@
 - Translation texts can hold tags for links (`<page>See it in My reviews</page>`), but not names that are real HTML tags: `<link>` is an empty element, so the words fell outside the link
 - A test that reads saved data the moment the screen changes can fail at random: the screen may update a moment before the data is written, so the test waits for the data itself
 - "Random" test failures are worth chasing: two suites failed with the same symptom (an order never confirmed), and the API's error log had a "duplicate entry" at exactly those minutes. Two requests at the same moment both saw "no saved cart yet" and both tried to add one (a race condition). The fix: when the database says the row already exists, update it. The test makes the race happen on purpose, and it failed before the fix and passed after
+
+## Phase 24: customers edit their reviews (2026-11-29)
+
+- One place for one rule: writing and editing a review now share the same checks and photo handling (`ReviewWriter`), so the two can't drift apart later (one gets a fix, the other doesn't)
+- A plan can have holes; reviewers catch them. The plan said an edited review is published at once when the store doesn't require approval, but a review still waiting with photos staff hadn't seen would then have published those photos unchecked. The backend agent spotted it, and the rule gained a fourth reason to wait
+- `updated_at` moves whenever anything changes the row (staff approving included), so "Edited" needs its own date (`edited_at`) that only the author's edit sets: honest labels need honest data
+- The screen should say what will happen before the customer acts ("will be checked before it shows again"), which needs the store's rule on the screen too: one more field in the public store info
+- Switching the computer off without stopping MySQL leaves its old socket file behind; a start script must wait until the server *answers*, not until a file exists
+- A test shouldn't spend something scarce that belongs to someone else: the data-export check used the demo customer's 3 downloads an hour, so the third run in an hour failed although nothing was broken. Now each run makes its own throwaway customer for that check

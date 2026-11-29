@@ -55,6 +55,7 @@ const REVIEW = {
   title: 'True colour',
   comment: 'The colour is exactly as shown.',
   date: '2026-11-28T10:00:00Z',
+  editedAt: null, // phase 24
   verifiedPurchase: true,
   product: { id: 12, name: 'Desk Lamp', thumbnail: '/media/products/12/abc.webp', available: true },
   photos: [
@@ -110,7 +111,7 @@ describe('GET /api/shop/me/reviews', () => {
 describe('the allow-list', () => {
   it('keeps only the listed fields; status falls back to pending', () => {
     const review = fromMyReview({ ...API_REVIEW, status: 'deleted', rating: 9, title: '' })
-    expect(Object.keys(review).sort()).toEqual(['comment', 'date', 'id', 'photos', 'product', 'rating', 'status', 'title', 'verifiedPurchase'])
+    expect(Object.keys(review).sort()).toEqual(['comment', 'date', 'editedAt', 'id', 'photos', 'product', 'rating', 'status', 'title', 'verifiedPurchase'])
     expect(review.status).toBe('pending')
     expect(review.rating).toBeNull()
     expect(review.title).toBeNull()

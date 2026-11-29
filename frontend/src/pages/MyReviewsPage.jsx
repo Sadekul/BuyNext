@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { LuBadgeCheck, LuImageOff, LuMessageSquareText, LuTrash2 } from 'react-icons/lu'
+import { LuBadgeCheck, LuImageOff, LuMessageSquareText, LuPencil, LuTrash2 } from 'react-icons/lu'
 import { useTranslation } from 'react-i18next'
 import Button from '../components/ui/Button'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorMessage from '../components/ui/ErrorMessage'
 import Modal from '../components/ui/Modal'
+import ReviewEditForm from '../components/account/ReviewEditForm'
 import RatingStars from '../components/product/RatingStars'
 import ReviewPhotoViewer from '../components/product/ReviewPhotoViewer'
 import ReviewStatusBadge from '../components/product/ReviewStatusBadge'
 import { useAuth } from '../hooks/useAuth'
+import { useStoreSettings } from '../hooks/useStoreSettings'
 import { customerKeys, myReviewsQuery } from '../queries/customerQueries'
 import { productKeys } from '../queries/productQueries'
 import { deleteMyReview, deleteMyReviewPhoto } from '../services/accountService'
@@ -22,6 +24,7 @@ import './MyReviewsPage.css'
 
 const TITLE_ID = 'my-reviews-title'
 const headingId = (reviewId) => `my-review-${reviewId}`
+const editButtonId = (reviewId) => `my-review-${reviewId}-edit`
 const MAX_RATING = 5
 
 /** Every page loaded so far, as one list (a review can't appear twice, even if pages shifted after a delete). */
@@ -71,6 +74,11 @@ function ReviewsSkeleton({ label }) {
  * confirmation dialog; the result is announced, and the focus moves to the
  * next review's heading (or the page heading when none is left), so keyboard
  * and screen reader users don't lose their place.
+ *
+ * Phase 24: "Edit review" opens ReviewEditForm in place of the card's text.
+ * After saving, the card shows the server's answer (new text, status, "Edited
+ * {date}"), the result is announced, and the focus goes to the card's
+ * heading; Cancel / Escape / "Discard" put it back on the Edit button.
  */
 function MyReviewsPage() {
   const { t } = useTranslation('account')
@@ -82,6 +90,9 @@ function MyReviewsPage() {
   const [confirm, setConfirm] = useState(null) // { kind: 'review' | 'photo', review, photo?, number?, opener }
   const [viewer, setViewer] = useState(null) // { reviewId, index, opener }
   const [failedPhotos, setFailedPhotos] = useState(() => new Set())
+  const [editing, setEditing] = useState(() => new Set()) // ids of the reviews whose edit form is open
+  const { settings } = useStoreSettings()
+  const photoSettings = settings.reviewPhotos ?? { enabled: false, max: 3, maxMegabytes: 5 }
   // Where the focus goes next, once no dialog is open: { id } (an element id), { element }, or { index } (the first
   // review of a page that is still loading). A ref, not state: moving the focus changes nothing on screen.
   const focusNext = useRef(null)
@@ -161,6 +172,30 @@ function MyReviewsPage() {
     else removePhoto.mutate({ review: confirm.review, photo: confirm.photo })
   }
 
+  function setEditingReview(reviewId, open) {
+    setEditing((current) => {
+      const next = new Set(current)
+      if (open) next.add(reviewId)
+      else next.delete(reviewId)
+      return next
+    })
+  }
+
+  function closeEditor(review) {
+    setEditingReview(review.id, false)
+    focusNext.current = { id: editButtonId(review.id) }
+  }
+
+  // The server's answer replaces the review on its card (its new status and "Edited" date included).
+  function editSaved(review, updated) {
+    if (updated) queryClient.setQueryData(listKey, changeReview(review.id, () => updated))
+    afterChange(review)
+    setEditingReview(review.id, false)
+    focusNext.current = { id: headingId(review.id) }
+    const saved = t('myReviews.saved')
+    announce(updated?.status === 'pending' ? `${saved} ${t('myReviews.savedPending')}` : saved)
+  }
+
   // The focus goes to the first review of the page that was added (the button may be gone after the last page).
   function showMore() {
     focusNext.current = { index: reviews.length }
@@ -209,6 +244,7 @@ function MyReviewsPage() {
             const name = productName(review)
             const linked = review.product?.available === true
             const photos = review.photos
+            const isEditing = editing.has(review.id)
             return (
               <li key={review.id}>
                 <article className="my-reviews__card" aria-labelledby={headingId(review.id)}>
@@ -232,6 +268,7 @@ function MyReviewsPage() {
                       <RatingStars rating={review.rating} showValue={false} label={t('myReviews.stars', { rating: review.rating, max: MAX_RATING })} />
                     )}
                     {review.date && <time dateTime={review.date}>{t('myReviews.written', { date: formatDate(review.date) })}</time>}
+                    {review.editedAt && <time dateTime={review.editedAt}>{t('myReviews.edited', { date: formatDate(review.editedAt) })}</time>}
                     {review.verifiedPurchase && (
                       <span className="my-reviews__verified">
                         <LuBadgeCheck aria-hidden="true" /> {t('myReviews.verified')}
@@ -239,8 +276,8 @@ function MyReviewsPage() {
                     )}
                   </div>
 
-                  {review.title && <p className="my-reviews__title">{review.title}</p>}
-                  {review.comment && <p className="my-reviews__comment">{review.comment}</p>}
+                  {!isEditing && review.title && <p className="my-reviews__title">{review.title}</p>}
+                  {!isEditing && review.comment && <p className="my-reviews__comment">{review.comment}</p>}
 
                   {photos.length > 0 && (
                     <ul className="my-reviews__photos" aria-label={t('myReviews.photos', { product: name })}>
@@ -284,11 +321,25 @@ function MyReviewsPage() {
                     </ul>
                   )}
 
-                  <div className="my-reviews__actions">
-                    <Button variant="outline" size="sm" className="my-reviews__delete" onClick={(event) => askToDelete(event, { kind: 'review', review })} aria-label={t('myReviews.deleteReviewLabel', { product: name })}>
-                      <LuTrash2 aria-hidden="true" /> {t('myReviews.deleteReview')}
-                    </Button>
-                  </div>
+                  {isEditing ? (
+                    <ReviewEditForm
+                      review={review}
+                      productName={name}
+                      photoSettings={photoSettings}
+                      requireApproval={settings.reviewsRequireApproval !== false}
+                      onSaved={(updated) => editSaved(review, updated)}
+                      onClose={() => closeEditor(review)}
+                    />
+                  ) : (
+                    <div className="my-reviews__actions">
+                      <Button id={editButtonId(review.id)} variant="outline" size="sm" onClick={() => setEditingReview(review.id, true)} aria-label={t('myReviews.editReviewLabel', { product: name })}>
+                        <LuPencil aria-hidden="true" /> {t('myReviews.editReview')}
+                      </Button>
+                      <Button variant="outline" size="sm" className="my-reviews__delete" onClick={(event) => askToDelete(event, { kind: 'review', review })} aria-label={t('myReviews.deleteReviewLabel', { product: name })}>
+                        <LuTrash2 aria-hidden="true" /> {t('myReviews.deleteReview')}
+                      </Button>
+                    </div>
+                  )}
                 </article>
               </li>
             )

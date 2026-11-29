@@ -473,6 +473,9 @@ export function fromReviewPhotos(raw) {
     .map((photo) => ({ id: positiveInt(photo.id), url: photo.url, width: positiveInt(photo.width), height: positiveInt(photo.height) }))
 }
 
+/** Phase 24: an ISO date-time string the browser can read (`edited_at`), else null. */
+export const isoTime = (value) => (typeof value === 'string' && value.length <= 40 && !Number.isNaN(Date.parse(value)) ? value : null)
+
 /** ReviewResource → the review the storefront shows (no customer id or email). */
 export const fromReview = (raw = {}) => ({
   id: raw.id ?? null,
@@ -485,6 +488,8 @@ export const fromReview = (raw = {}) => ({
   status: ['pending', 'approved', 'rejected'].includes(raw.status) ? raw.status : 'pending',
   // Phase 22: the review's photos (none → []).
   photos: fromReviewPhotos(raw.photos),
+  // Phase 24: when its author last changed it (null: never edited).
+  editedAt: isoTime(raw.edited_at),
 })
 
 /** Phase 14: the area (and its district) that prices a Bangladesh cart's delivery. */
@@ -732,7 +737,7 @@ export function fromMyReviewPhotos(raw) {
     .map(({ photo }) => ({ id: photo.id, url: photo.url, width: positiveInt(photo.width), height: positiveInt(photo.height), hidden: photo.hidden === true }))
 }
 
-/** One of my reviews, allow-listed: { id, status, rating, title, comment, date, verifiedPurchase, product | null, photos }. */
+/** One of my reviews, allow-listed: { id, status, rating, title, comment, date, editedAt, verifiedPurchase, product | null, photos }. */
 export function fromMyReview(raw = {}) {
   const product = raw.product && typeof raw.product === 'object' && recordId(raw.product.id) ? raw.product : null
   return {
@@ -742,6 +747,8 @@ export function fromMyReview(raw = {}) {
     title: str(raw.title) || null,
     comment: str(raw.comment) ?? '',
     date: str(raw.created_at) ?? null,
+    // Phase 24: when I last edited it (null: never).
+    editedAt: isoTime(raw.edited_at),
     verifiedPurchase: raw.verified_purchase === true,
     product: product && { id: product.id, name: str(product.name) ?? '', thumbnail: thumbnailUrl(product.thumbnail_url), available: product.available === true },
     photos: fromMyReviewPhotos(raw.photos),
@@ -771,6 +778,30 @@ export const laravelMyReviews = {
 
   async remove(token, id, request) {
     return answer(await laravel(`/api/v1/me/reviews/${id}`, { method: 'DELETE', token, request }), [200, 204], () => ({ deleted: true }))
+  },
+
+  /**
+   * Phase 24: PATCH /api/v1/me/reviews/{id} (JSON). Only the fields that were
+   * sent go through, with the same caps as a new review; the API checks them,
+   * strips HTML, and decides the new status. → { review }.
+   */
+  async update(token, id, body, request) {
+    const input = body && typeof body === 'object' ? body : {}
+    const fields = {}
+    if ('rating' in input) {
+      const rating = toQuantity(input.rating)
+      fields.rating = Number.isInteger(rating) ? rating : null
+    }
+    if ('title' in input) fields.title = str(input.title)?.trim().slice(0, 200) || null
+    if ('comment' in input) fields.comment = str(input.comment)?.trim().slice(0, 4000) ?? ''
+    const result = await laravel(`/api/v1/me/reviews/${id}`, { method: 'PATCH', token, request, body: fields })
+    return answer(result, [200], (data) => ({ review: fromMyReview(data?.data ?? {}) }))
+  },
+
+  /** Phase 24: an edit that adds photos, as the browser sent it (multipart, unparsed, like phase 22). → { review }. */
+  async updateWithPhotos(token, id, { contentType, bytes }, request) {
+    const result = await laravelMultipart(`/api/v1/me/reviews/${id}`, { token, request, contentType, bytes, method: 'PATCH' })
+    return answer(result, [200], (data) => ({ review: fromMyReview(data?.data ?? {}) }))
   },
 
   /** → { review } (the photos left, renumbered; the status unchanged). */

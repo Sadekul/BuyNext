@@ -49,6 +49,8 @@ export const DEFAULT_STORE_SETTINGS = {
   smsUpdates: false,
   // Phase 22: no review photos in the demo (or while the real settings load): the field stays hidden.
   reviewPhotos: { enabled: false, max: 3, maxMegabytes: 5 },
+  // Phase 24: reviews wait for a moderator unless the store says otherwise (the store's own default).
+  reviewsRequireApproval: true,
 }
 
 /**

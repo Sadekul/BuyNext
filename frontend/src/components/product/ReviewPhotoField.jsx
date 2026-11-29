@@ -14,8 +14,11 @@ import './ReviewPhotoField.css'
  * small previews, each with a "Remove photo N" button. Problems (from the
  * browser's own checks or from the server, `photos` / `photos.N`) are shown
  * under the field and linked to the input with aria-describedby.
+ *
+ * Phase 24: `hint` replaces the usual "Up to 3 photos…" (the edit form says
+ * how many more photos the review can take).
  */
-function ReviewPhotoField({ id, photos, onAdd, onRemove, error, serverErrors = [], preparing, max, maxMegabytes }) {
+function ReviewPhotoField({ id, photos, onAdd, onRemove, error, serverErrors = [], preparing, max, maxMegabytes, hint }) {
   const { t } = useTranslation('catalog')
   const inputRef = useRef(null)
   const inputId = `${id}-photos`
@@ -54,7 +57,7 @@ function ReviewPhotoField({ id, photos, onAdd, onRemove, error, serverErrors = [
         {t('reviewForm.photosLabel')}
       </label>
       <p id={hintId} className="form-field__hint">
-        {t('reviewForm.photosHint', { max, size: maxMegabytes })}
+        {hint ?? t('reviewForm.photosHint', { max, size: maxMegabytes })}
       </p>
       <p className="review-photos__status" role="status">
         {preparing ? t('reviewForm.preparingPhotos') : ''}

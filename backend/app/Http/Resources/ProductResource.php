@@ -208,6 +208,7 @@ class ProductResource extends JsonResource
             'title' => $review->title,
             'comment' => $review->comment,
             'created_at' => $review->created_at?->toIso8601ZuluString(),
+            'edited_at' => $review->edited_at?->toIso8601ZuluString(), // phase 24: null = never edited by its author
             'author_name' => $review->author_name,
             'verified_purchase' => $review->verified_purchase,
             'photos' => $review->photos->where('hidden', false)->map(fn (ReviewPhoto $photo) => [

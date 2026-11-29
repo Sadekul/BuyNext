@@ -505,6 +505,23 @@ Checks: backend 730 (14 new: 13 for My reviews, 1 for M8; Pint clean); frontend 
 
 Other "add it if it's missing" spots were checked: staff brands, preferences and email templates, the newsletter, and the catalog import are single actions, not repeated at the same moment by shoppers; left as they are.
 
+## Phase 24 (customers edit their reviews) — 2026-11-29
+
+Chosen by the owner ("Edit reviews (Recommended)"); contract with proposed answers to Q1–Q4 (an edit follows the new-review approval rule, a rejected review can be edited, "Edited {date}" is shown, points don't change): [backend/PHASE24_CONTRACT.md](backend/PHASE24_CONTRACT.md). Four agents built in parallel: backend, storefront with its sign-in service, admin with its routes, and the `edit-reviews` browser suite. Before starting, every README row (B1–B27) and every phase contract was checked as finished.
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| E1 | High | **Contract hole:** "otherwise published at once" meant a review still waiting with photos staff hadn't checked would be published by an edit of its text, photos included, while approval wasn't required (found by the backend agent) | A fourth reason to wait: a pending review with photos stays pending after an edit. Tested; the storefront's "will be checked" note uses the same four reasons |
+| E2 | Low | The edit form couldn't say "will be checked before it shows again" before saving: the store info didn't say whether reviews need approval | `GET /api/v1/store` adds `reviews_require_approval` (exact-JSON test updated); a missing value counts as "required", the store's default |
+| E3 | Low | Create and edit would have had two copies of the review rules and photo handling | Both use `App\Services\ReviewWriter`; the existing create tests pass unchanged |
+| E4 | Low (development) | `./dev.sh` didn't start in the morning: the computer had been switched off without stopping the private MySQL, its old socket file was still there, so the script went on before the new server was ready and `migrate` failed | `dev.sh` waits until `mysqladmin ping` answers (up to 30 s; the crash recovery took about 1 s) |
+| E5 | Test | The new suite looked for the review text in the card while the edit form was open; the form's text box holds the same text, so the check would have failed (found by the storefront agent) | It checks the card's own text element only |
+| E6 | Test | The my-reviews suite (phase 23) checks the exact list of review fields the sign-in service passes on; `editedAt` is new (expected change; the only failure in the full dev run) | Added to the expected list |
+| E7 | Test | Rerun alone, the my-reviews Bangla check read the page's headings too early: the signed-in account area appears about 1 s after the network goes quiet in development (measured with a read-only script; it is the same in English, not a language problem) | It waits for the Bangla heading, as the English steps already did; 88/88 |
+| E8 | Test | In the production run the my-reviews data-export check was refused: "Download my data" allows 3 a customer an hour (on purpose) and the dev run plus two reruns had used Ava's 3, so the suite depended on a limit, against the browser-suite rule | The export is checked with a throwaway customer of the run (signed up through the API, two photos, one hidden by staff, deleted at the end), so Ava's downloads are never used; 88/88 alone on the production build, nothing left behind |
+
+Checks: backend 746 (16 new; Pint clean); frontend 1,264 unit tests (33 new); admin 323 (4 new); browser checks on the dev server: 2,549 passed and 1 failed (E6), then my-reviews alone 88/88 (after E7); the new `edit-reviews` suite 88/88 alone and in the full run; on the production build 2,541 passed and 1 failed (E8), then my-reviews alone 88/88 with the fix, so 2,543 checks passed on the production build.
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

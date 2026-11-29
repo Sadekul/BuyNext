@@ -214,6 +214,8 @@ export function normalizeStoreSettings(raw) {
     smsUpdates: data.sms_updates === true,
     // Phase 22: whether shoppers may add photos to reviews, how many and how large (off when absent).
     reviewPhotos: normalizeReviewPhotoSettings(data.review_photos),
+    // Phase 24: whether new and edited reviews wait for a moderator (the store's default: yes; only `false` says no).
+    reviewsRequireApproval: data.reviews_require_approval !== false,
   }
 }
 

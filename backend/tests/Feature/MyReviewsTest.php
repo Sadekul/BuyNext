@@ -115,6 +115,7 @@ class MyReviewsTest extends TestCase
             'title' => 'Great',
             'comment' => 'A really great mug.',
             'created_at' => $older->created_at->toIso8601ZuluString(),
+            'edited_at' => null,
             'verified_purchase' => true,
             'product' => ['id' => $this->product->id, 'name' => 'Clay mug', 'thumbnail_url' => $this->product->thumbnail_url, 'available' => true],
             'photos' => [],

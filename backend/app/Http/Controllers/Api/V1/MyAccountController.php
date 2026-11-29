@@ -168,6 +168,7 @@ class MyAccountController extends Controller
                 'comment' => $review->comment,
                 'status' => $review->status,
                 'created_at' => self::date($review->created_at),
+                'edited_at' => self::date($review->edited_at), // phase 24
                 // Phase 23: what each photo is (the files themselves are in My reviews, see photos_note).
                 'photos' => $review->photos->map(fn (ReviewPhoto $photo) => [
                     'width' => $photo->width,

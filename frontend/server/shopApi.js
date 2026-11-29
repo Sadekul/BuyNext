@@ -131,6 +131,14 @@ import { CUSTOMER, clearedCookies, notSignedIn } from './session.js'
  *   DELETE /api/shop/me/reviews/:id/photos/:photoId     → { review } (the photos left; the status unchanged)
  * Someone else's review or photo is the API's 404, passed on as it is.
  *
+ * Phase 24 (docs/backend/PHASE24_CONTRACT.md §2), customer session:
+ *   PATCH  /api/shop/me/reviews/:id { rating?, title?, comment? } → { review } (the my-review item above + editedAt)
+ *                                                        Also multipart/form-data (those fields + photos[] to ADD), passed
+ *                                                        through unparsed, at most 16 MB (over → 422 errors.photos).
+ *                                                        The API decides the new status (pending / approved); an
+ *                                                        unchanged save changes nothing. Reviews gain `editedAt`
+ *                                                        (ISO or null) here and in the public review (fromReview).
+ *
  * Orders carry their documents (phase 3): shipments (carrier, tracking
  * number and link), invoices, and credit memos (refunds).
  */
@@ -147,6 +155,11 @@ const isReviewId = isProductId
 const pageOf = (url) => Math.min(Math.max(Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1, 1), 10_000)
 // Phase 22: a review's photos are at most 3 × 5 MB; the rest is room for the form's other fields and framing.
 const REVIEW_UPLOAD_LIMIT = 16 * 1024 * 1024
+// Over the cap: a `photos` error the review form shows under its photo field (nothing was read past the cap).
+function photosTooLarge(request) {
+  const message = serverMessage(request, 'reviewPhotosTooLarge')
+  return json({ message, errors: { photos: [message] } }, 422)
+}
 const reply = (result, status) => (result.ok ? json(result.data, status ?? result.status) : json(result.body, result.status))
 
 const ROUTES = {
@@ -180,10 +193,7 @@ const ROUTES = {
     const contentType = multipartType(request)
     if (contentType) {
       const { bytes, tooLarge } = await readLimitedBody(request, REVIEW_UPLOAD_LIMIT)
-      if (tooLarge) {
-        const message = serverMessage(request, 'reviewPhotosTooLarge')
-        return json({ message, errors: { photos: [message] } }, 422)
-      }
+      if (tooLarge) return photosTooLarge(request)
       return reply(await laravelShop.submitReviewWithPhotos(cookies[CUSTOMER.access], param, { contentType, bytes }, request), 201)
     }
     return reply(await laravelShop.submitReview(cookies[CUSTOMER.access], param, await readBody(request), request), 201)
@@ -406,6 +416,18 @@ const ROUTES = {
   async 'DELETE me/reviews/:id'({ request, cookies, param }) {
     if (!cookies[CUSTOMER.access]) return notSignedIn(request)
     return reply(await laravelMyReviews.remove(cookies[CUSTOMER.access], param, request), 200)
+  },
+
+  // Phase 24: the author edits their review (JSON, or a form upload when photos are added, passed through unparsed).
+  async 'PATCH me/reviews/:id'({ request, cookies, param }) {
+    if (!cookies[CUSTOMER.access]) return notSignedIn(request)
+    const contentType = multipartType(request)
+    if (contentType) {
+      const { bytes, tooLarge } = await readLimitedBody(request, REVIEW_UPLOAD_LIMIT)
+      if (tooLarge) return photosTooLarge(request)
+      return reply(await laravelMyReviews.updateWithPhotos(cookies[CUSTOMER.access], param, { contentType, bytes }, request))
+    }
+    return reply(await laravelMyReviews.update(cookies[CUSTOMER.access], param, await readBody(request), request))
   },
 
   // The author's photo in any status: private to them, so never kept by the browser or a proxy.

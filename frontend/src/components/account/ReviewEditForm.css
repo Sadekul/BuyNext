@@ -1,0 +1,41 @@
+/* Phase 24: "Edit review" on a My reviews card. Colours are tokens only; every text pair is at least 4.5:1. */
+.review-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.review-edit__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* What happens after saving: dark text on a soft background (the colour only decorates). */
+.review-edit__note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-warning-soft);
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+}
+
+.review-edit__note svg {
+  flex-shrink: 0;
+  margin-top: 0.2em;
+  color: var(--color-warning);
+}
+
+@media (max-width: 479px) {
+  /* Phones (390 px): the buttons fill the row, Save first. */
+  .review-edit__buttons .btn {
+    flex: 1 1 100%;
+  }
+}

@@ -21,6 +21,17 @@
   color: var(--color-text-muted);
 }
 
+/* Phase 24: the date, then "Edited {date}" when its author changed it. */
+.product-reviews__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+
+.product-reviews__edited {
+  font-style: italic;
+}
+
 .product-reviews__name {
   font-weight: 600;
   color: var(--color-text);

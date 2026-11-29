@@ -40,11 +40,13 @@ import { checkBangla, optionBangla } from './adminPhase13Api.js'
  *   GET    /api/admin/products/export.csv?q&category&status → the CSV file, with the API's Content-Type and Content-Disposition
  *   POST   /api/admin/products/import?dryRun=true|false  multipart file (CSV, ≤ 2 MB)
  *                                                    → { dryRun, rows, created, updated, unchanged, errors: [{ row, column, message }] }
- *   GET    /api/admin/reviews?status&productId&rating&q&hasPhotos&limit&skip → { reviews, total, counts: { pending, approved, rejected }, limit, skip }
+ *   GET    /api/admin/reviews?status&productId&rating&q&hasPhotos&edited&limit&skip → { reviews, total, counts: { pending, approved, rejected }, limit, skip }
  *          review: { id, productId, productName, productSku, productThumbnail, authorName, authorEmail, rating, title, comment,
  *                    status, verifiedPurchase, createdAt, updatedAt,
- *                    photos (phase 22): [{ id, hidden, width, height, sizeBytes, position, url: '/api/admin/reviews/:id/photos/:photoId' }] }
+ *                    photos (phase 22): [{ id, hidden, width, height, sizeBytes, position, url: '/api/admin/reviews/:id/photos/:photoId' }],
+ *                    editedAt (phase 24): ISO string when the customer last edited it, else null }
  *          hasPhotos=true|1 (phase 22): only reviews with at least one photo (hidden or not)
+ *          edited=true|1 (phase 24): only reviews their author has edited
  *   PATCH  /api/admin/reviews/:id                   { status } → { review }
  *   POST   /api/admin/reviews/bulk                  { ids, status } → { updated, skipped }
  *   DELETE /api/admin/reviews/:id                   → { deleted: true }
@@ -368,6 +370,8 @@ export const CATALOG_ROUTES = {
       q: searchParams.get('q')?.trim().slice(0, 100) || undefined,
       // Phase 22.
       hasPhotos: ['1', 'true'].includes(searchParams.get('hasPhotos')) || undefined,
+      // Phase 24.
+      edited: ['1', 'true'].includes(searchParams.get('edited')) || undefined,
       ...pageParams(ctx.url),
     }
     return fromLaravel(await laravelCatalogData.listReviews(ctx.token, filters, ctx.request))

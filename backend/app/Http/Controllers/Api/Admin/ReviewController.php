@@ -24,12 +24,14 @@ use Illuminate\Validation\ValidationException;
  *
  * Phase 22: review photos. Staff see every photo (whatever the status), can
  * hide or show a single photo, and filter reviews with photos (has_photos=1).
+ *
+ * Phase 24: edited_at on every review, and the filter edited=1 (edited by the author).
  */
 class ReviewController extends Controller
 {
     public function __construct(private Reviews $reviews, private Audit $audit) {}
 
-    /** GET /api/admin/v1/reviews?status&product_id&rating&search&has_photos&page&per_page - newest first. */
+    /** GET /api/admin/v1/reviews?status&product_id&rating&search&has_photos&edited&page&per_page - newest first. */
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -38,6 +40,7 @@ class ReviewController extends Controller
             'rating' => ['nullable', 'integer', 'min:1', 'max:5'],
             'search' => ['nullable', 'string', 'max:100'],
             'has_photos' => ['nullable', 'boolean'], // phase 22
+            'edited' => ['nullable', 'boolean'], // phase 24
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -47,6 +50,8 @@ class ReviewController extends Controller
             ->when($data['rating'] ?? null, fn ($q, $rating) => $q->where('rating', $rating))
             // Phase 22: reviews with at least one photo, hidden or not.
             ->when(filter_var($data['has_photos'] ?? false, FILTER_VALIDATE_BOOLEAN), fn ($q) => $q->whereHas('photos'))
+            // Phase 24: reviews edited by their author.
+            ->when(filter_var($data['edited'] ?? false, FILTER_VALIDATE_BOOLEAN), fn ($q) => $q->whereNotNull('edited_at'))
             ->when($data['search'] ?? null, function ($query, $search) {
                 $like = '%'.addcslashes($search, '%_\\').'%';
                 $query->where(fn ($q) => $q->where('comment', 'like', $like)->orWhere('title', 'like', $like)->orWhere('author_name', 'like', $like)
@@ -187,6 +192,7 @@ class ReviewController extends Controller
             ] : null,
             'created_at' => $review->created_at?->toIso8601ZuluString(),
             'updated_at' => $review->updated_at?->toIso8601ZuluString(),
+            'edited_at' => $review->edited_at?->toIso8601ZuluString(), // phase 24: null = never edited by its author
             // Phase 22: every photo, hidden ones too (the bytes: GET reviews/{id}/photos/{photo}).
             'photos' => $review->photos->map(fn (ReviewPhoto $photo) => [
                 'id' => $photo->id,

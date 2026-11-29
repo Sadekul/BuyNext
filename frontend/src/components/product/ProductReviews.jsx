@@ -19,6 +19,9 @@ const reviewKey = (review) => review.id ?? `${review.reviewerName}-${review.date
  * page loaded) is left out quietly, never shown as a broken image. While the
  * product has review photos (`reviewPhotoCount`), "With photos (n)" shows only
  * the reviews with photos; n counts reviews, not photos.
+ *
+ * Phase 24: a review its author changed says so, honestly: "Edited {date}"
+ * next to its date (`editedAt`).
  */
 function ProductReviews({ reviews, reviewPhotoCount = 0 }) {
   const { t } = useTranslation('catalog')
@@ -79,7 +82,14 @@ function ProductReviews({ reviews, reviewPhotoCount = 0 }) {
             <li key={reviewKey(review)} className="product-reviews__item">
               <div className="product-reviews__header">
                 <p className="product-reviews__name">{review.reviewerName}</p>
-                <time dateTime={review.date}>{formatDate(review.date)}</time>
+                <p className="product-reviews__dates">
+                  <time dateTime={review.date}>{formatDate(review.date)}</time>
+                  {review.editedAt && (
+                    <time className="product-reviews__edited" dateTime={review.editedAt}>
+                      {t('reviews.edited', { date: formatDate(review.editedAt) })}
+                    </time>
+                  )}
+                </p>
               </div>
               <RatingStars rating={review.rating} showValue={false} />
               {review.verifiedPurchase && (

@@ -16,8 +16,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * public. One review per customer per product.
  *
  * Phase 22: up to MAX_PHOTOS photos (ReviewPhoto, ordered by position).
+ *
+ * Phase 24: the author can edit it (edited_at = when they last changed it; null = never).
  */
-#[Fillable(['product_id', 'customer_id', 'status', 'author_name', 'rating', 'title', 'comment', 'verified_purchase', 'imported', 'created_at'])]
+#[Fillable(['product_id', 'customer_id', 'status', 'author_name', 'rating', 'title', 'comment', 'verified_purchase', 'imported', 'created_at', 'edited_at'])]
 class Review extends Model
 {
     /** @use HasFactory<ReviewFactory> */
@@ -29,7 +31,7 @@ class Review extends Model
 
     protected function casts(): array
     {
-        return ['rating' => 'integer', 'verified_purchase' => 'boolean', 'imported' => 'boolean', 'created_at' => 'datetime', 'updated_at' => 'datetime'];
+        return ['rating' => 'integer', 'verified_purchase' => 'boolean', 'imported' => 'boolean', 'created_at' => 'datetime', 'updated_at' => 'datetime', 'edited_at' => 'datetime'];
     }
 
     public function product(): BelongsTo

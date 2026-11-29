@@ -11,7 +11,8 @@
 // to Ben's DELETE of A (the review and photo) and refuses a staff token; product 1's page says "You've already
 // reviewed this product" with a link to My reviews instead of the form; staff approve A, reject B and hide A's
 // photo 2: A "Published" with photo 2 "Hidden by the shop" (still visible to Ava), B "Not published", the viewer
-// opens, 390px fits; the data export lists A's photos (width, height, hidden, added_at, no file) and photos_note;
+// opens, 390px fits; the data export (a throwaway customer's, so Ava's 3 an hour are never used up) lists review
+// photos as width, height, hidden, added_at (no file) and photos_note;
 // Ava deletes A's photo 2 ("Keep it" first changes nothing, then "Delete photo": "The photo was deleted.", 1 photo
 // left, renumbered, status kept, its owner address 404, audited); Ava deletes review A (dialog text, "Your review was
 // deleted.", the card goes, focus on a heading, the store no longer lists it, review_count back down, the remaining
@@ -35,6 +36,7 @@ import {
   SHOPPER_2,
   axeViolations,
   clearSavedCart,
+  latestCode,
   launch,
   overflowCulprits,
   reporter,
@@ -59,6 +61,10 @@ const product2Name = `E2E Review Mug ${marker}`
 const textA = `Warm light and a sturdy base, photos attached, ${marker}.`
 const textB = `Keeps tea hot for a long time, ${marker}.`
 const textC = `Writing again after deleting my first review, ${marker}.`
+const textT = `Two photos for the data export check, ${marker}.`
+// The data export ("Download my data") allows 3 a customer an hour: a throwaway customer of this run checks it, so dev and
+// production runs and reruns never use up Ava's (signed up through the API, code from the test inbox, deleted at the end).
+const tara = { firstName: 'Tara', lastName: `Export${run}`, email: `my-reviews.${run}@example.com`, password: 'MyReviews2026x', phone: '+1 555 010 4589' }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const BENGALI = /[ঀ-৿]/
 const OWNER_URL = /^\/api\/shop\/me\/reviews\/\d+\/photos\/\d+$/
@@ -345,7 +351,7 @@ async function runChecks() {
     )
     const listAnswer = await page.request.get(`${BASE}/api/shop/me/reviews?productId=${product1}`, { failOnStatusCode: false })
     const list = await listAnswer.json().catch(() => null)
-    const allowed = new Set(['id', 'status', 'rating', 'title', 'comment', 'date', 'verifiedPurchase', 'product', 'photos'])
+    const allowed = new Set(['id', 'status', 'rating', 'title', 'comment', 'date', 'editedAt', 'verifiedPurchase', 'product', 'photos'])
     const first = list?.reviews?.[0] ?? {}
     log(
       listAnswer.status() === 200 && list?.reviews?.length === 1 && Object.keys(first).every((key) => allowed.has(key)) &&
@@ -427,16 +433,33 @@ async function runChecks() {
     await page.context().close()
   })
 
-  // ---------- 9. The data export (here, while A still has both photos) ----------
+  // ---------- 9. The data export, checked with a throwaway customer (3 downloads an hour per customer) ----------
   await part('export', async () => {
-    const exported = await ava$('/me/export')
-    if (exported.status === 429) throw new Error(`the data export allows 3 a customer an hour: wait ${exported.headers.get('retry-after') ?? '?'} s and run again`)
-    const rowA = exported.body?.reviews?.find((row) => row.comment === textA)
-    const rowB = exported.body?.reviews?.find((row) => row.comment === textB)
-    const keys = (rowA?.photos ?? []).map((photo) => Object.keys(photo).sort().join(','))
+    // A throwaway customer writes a review with 2 photos, staff hide photo 2, and the customer downloads their data.
+    const registered = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: { first_name: tara.firstName, last_name: tara.lastName, email: tara.email, phone: tara.phone, password: tara.password, password_confirmation: tara.password, accept_terms: true },
+    })
+    const verified = registered.status === 201 ? await api('/api/v1/auth/verify-email', { method: 'POST', body: { email: tara.email, code: (await latestCode(tara.email)).code } }) : registered
+    made.taraId = ((await admin$(`/customers?search=${encodeURIComponent(tara.email)}`)).body?.data ?? []).find((row) => row.email === tara.email)?.id ?? null
+    const token = (await api('/api/v1/auth/login', { method: 'POST', body: { email: tara.email, password: tara.password } })).body?.data?.tokens?.access_token
+    if (verified.status !== 200 || !token) throw new Error(`the throwaway customer couldn't sign up (${registered.status}, ${verified.status})`)
+    const form = new FormData()
+    form.append('rating', '5')
+    form.append('comment', textT)
+    for (const photo of [photos.green, photos.orange]) form.append('photos[]', new Blob([photo.buffer], { type: photo.mimeType }), photo.name)
+    const written = await api(`/api/v1/products/${product1}/reviews`, { method: 'POST', token, form })
+    const reviewT = written.body?.data?.id
+    const photoT = [...(written.body?.data?.photos ?? [])].sort((x, y) => x.id - y.id)[1]?.id
+    if (written.status !== 201 || !reviewT || !photoT) throw new Error(`the throwaway customer's review wasn't written (${written.status})`)
+    await admin$(`/reviews/${reviewT}/photos/${photoT}`, { method: 'PATCH', body: { hidden: true } })
+
+    const exported = await api('/api/v1/me/export', { token })
+    const rowT = exported.body?.reviews?.find((row) => row.comment === textT)
+    const keys = (rowT?.photos ?? []).map((photo) => Object.keys(photo).sort().join(','))
     log(
-      exported.status === 200 && rowA?.photos?.length === 2 && keys.every((key) => key === 'added_at,height,hidden,width') && rowA.photos.map((photo) => photo.hidden).join() === 'false,true' && Array.isArray(rowB?.photos) && rowB.photos.length === 0,
-      `export: A's photos are { width, height, hidden, added_at } (no file, no address), B's photos [] (${exported.status}, ${JSON.stringify(rowA?.photos)})`,
+      exported.status === 200 && rowT?.photos?.length === 2 && keys.every((key) => key === 'added_at,height,hidden,width') && rowT.photos.map((photo) => photo.hidden).join() === 'false,true',
+      `export: the review's photos are { width, height, hidden, added_at } (no file, no address), the hidden one marked (${exported.status}, ${JSON.stringify(rowT?.photos)})`,
     )
     log(/My reviews/.test(exported.body?.photos_note ?? ''), `export: photos_note "${exported.body?.photos_note}"`)
   })
@@ -565,6 +588,9 @@ async function runChecks() {
     const heading = banglaFor('My reviews')
     const waiting = banglaFor('Waiting for approval')
     const notPublished = banglaFor('Not published')
+    // The account area shows once the sign-in is confirmed, a moment after the page's network goes quiet (measured:
+    // ~1 s in development): wait for the Bangla heading before reading the headings, as the English steps do.
+    if (heading.length > 0) await page.getByRole('heading', { name: heading[0], exact: true }).first().waitFor({ timeout: 15000 }).catch(() => {})
     const headings = (await page.getByRole('heading').allInnerTexts()).map((text) => text.trim())
     log(
       heading.length > 0 ? headings.some((text) => heading.includes(text)) : headings.some((text) => BENGALI.test(text)) && !headings.includes('My reviews'),
@@ -604,6 +630,12 @@ async function cleanup() {
       const deleted = await admin$(`/reviews/${row.id}`, { method: 'DELETE' })
       if (![200, 204].includes(deleted.status)) throw new Error(`DELETE review ${row.id} answered ${deleted.status}`)
     }
+  })
+  await attempt('the throwaway customer', async () => {
+    const id = made.taraId ?? ((await admin$(`/customers?search=${encodeURIComponent(tara.email)}`)).body?.data ?? []).find((row) => row.email === tara.email)?.id
+    if (!id) return
+    const deleted = await admin$(`/customers/${id}`, { method: 'DELETE' })
+    if (deleted.status !== 204) throw new Error(`DELETE customer answered ${deleted.status} ${JSON.stringify(deleted.body?.errors ?? deleted.body?.message)}`)
   })
   await attempt('products', async () => {
     for (const id of made.productIds) {

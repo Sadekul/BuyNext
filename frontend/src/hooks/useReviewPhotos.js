@@ -12,9 +12,12 @@ import { photoKind, shrinkPhoto } from '../utils/shrinkPhoto'
  * gets a preview address (an object URL), released again when the photo is
  * removed or the form goes away.
  *
+ * Phase 24: `tooMany(max)` words the "too many" message (the edit form:
+ * "You can add only 1 more photo.").
+ *
  * Returns { photos: [{ key, file, previewUrl, name }], add, remove, error, preparing }.
  */
-export function useReviewPhotos({ max, maxMegabytes }) {
+export function useReviewPhotos({ max, maxMegabytes, tooMany }) {
   const { t } = useTranslation('catalog')
   const [photos, setPhotos] = useState([])
   const [error, setError] = useState(null)
@@ -38,7 +41,7 @@ export function useReviewPhotos({ max, maxMegabytes }) {
     const files = [...(fileList ?? [])]
     if (files.length === 0 || preparing) return
     if (photos.length + files.length > max) {
-      setError(t('reviewForm.photosTooMany', { max }))
+      setError(tooMany ? tooMany(max) : t('reviewForm.photosTooMany', { max }))
       return
     }
     setError(null)

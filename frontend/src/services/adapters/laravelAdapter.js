@@ -130,6 +130,8 @@ export function normalizeReview(review) {
     reviewerName: review.author_name,
     verifiedPurchase: review.verified_purchase === true,
     photos: normalizeReviewPhotos(review.photos),
+    // Phase 24: when its author last edited it (null: never), shown as "Edited {date}".
+    editedAt: typeof review.edited_at === 'string' && !Number.isNaN(Date.parse(review.edited_at)) ? review.edited_at : null,
   }
 }
 

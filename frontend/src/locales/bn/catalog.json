@@ -116,6 +116,7 @@
   "reviews": {
     "empty": "এখনো কোনো রিভিউ নেই।",
     "verified": "যাচাইকৃত ক্রয়",
+    "edited": "সম্পাদনা করা হয়েছে {{date}}",
     "withPhotos": "ছবিসহ ({{count, number}})",
     "anonymous": "একজন ক্রেতা",
     "photosOf": "{{name}}-এর রিভিউয়ের ছবি",
@@ -155,7 +156,7 @@
     "photoPreview": "ছবি {{number, number}}: {{name}}",
     "removePhoto": "{{number, number}} নম্বর ছবি সরান",
     "photoError": "ছবি {{number, number}}: {{message}}",
-    "alreadyReviewed": "আপনি এই পণ্যের রিভিউ আগেই দিয়েছেন। <page>আমার রিভিউ-তে দেখুন</page>।",
+    "alreadyReviewed": "আপনি এই পণ্যের রিভিউ আগেই দিয়েছেন। <page>আমার রিভিউ-তে দেখুন বা সম্পাদনা করুন</page>।",
     "yourReviewStatus": "আপনার রিভিউ:"
   },
   "reviewStatus": {
