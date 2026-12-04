@@ -16,6 +16,7 @@ import { translate } from '../i18n'
 import './InvoicePage.css'
 import { addressPlaceLines } from '../utils/bangladesh'
 import { useAddressPlaces } from '../hooks/useAddressPlaces'
+import { useStoreSettings } from '../hooks/useStoreSettings'
 import { useTranslation } from 'react-i18next'
 
 function Address({ address }) {
@@ -57,6 +58,10 @@ function InvoicePage() {
   const { orderId, invoiceNumber } = useParams()
   const { user, authorizedRequest } = useAuth()
   const request = useQuery(invoiceQuery(user.id, orderId, invoiceNumber, authorizedRequest))
+  // Phase 28 (R25): the store's own support email and phone (store settings, as the footer shows
+  // them), never the made-up placeholder; a detail the store hasn't set is left out.
+  const { settings } = useStoreSettings()
+  const { supportEmail, supportPhone } = settings
   const backLink = (
     <Link to={ROUTES.orderDetails(orderId)} className="invoice-page__back">
       <LuArrowLeft aria-hidden="true" /> {t('list.order', { number: orderId })}
@@ -109,11 +114,13 @@ function InvoicePage() {
         <header className="invoice__header">
           <div>
             <p className="invoice__brand">{SITE.name}</p>
-            <p className="invoice__muted">
-              {SITE.supportEmail}
-              <br />
-              {SITE.supportPhone}
-            </p>
+            {(supportEmail || supportPhone) && (
+              <p className="invoice__muted">
+                {supportEmail}
+                {supportEmail && supportPhone && <br />}
+                {supportPhone}
+              </p>
+            )}
           </div>
           <div className="invoice__meta">
             <h1 id="invoice-title">{t('view.invoiceNumber', { number: invoice.number })}</h1>
@@ -209,7 +216,7 @@ function InvoicePage() {
           </tfoot>
         </table>
 
-        <p className="invoice__muted">{t('invoice.thanks', { store: SITE.name, email: SITE.supportEmail })}</p>
+        {supportEmail && <p className="invoice__muted">{t('invoice.thanks', { store: SITE.name, email: supportEmail })}</p>}
       </article>
     </div>
   )

@@ -498,7 +498,8 @@ describe('catalog and shop (VITE_API_PROVIDER=laravel)', () => {
     const calls = fakeUpstream({ 'POST /api/v1/cart/validate': { body: { data: { ...CART, coupon: null, coupon_error: "You've already used this code." } } } })
     const guest = await call('cart/validate', { service: 'shop', method: 'POST', body: { items: [{ productId: 1, quantity: 2 }], couponCode: 'NEST10', email: ' ava@example.com ', total: 1 } })
     expect((await guest.json()).couponError).toBe("You've already used this code.")
-    expect(sentBody(calls[0])).toEqual({ items: [{ product_id: 1, quantity: 2 }], coupon_code: 'NEST10', shipping_method: 'standard', email: 'ava@example.com' })
+    // Phase 28 (R9): no method chosen → none sent (the API's default), never a hard-coded "standard".
+    expect(sentBody(calls[0])).toEqual({ items: [{ product_id: 1, quantity: 2 }], coupon_code: 'NEST10', email: 'ava@example.com' })
     expect(calls[0].init.headers.Authorization).toBeUndefined()
 
     await call('cart/validate', { service: 'shop', method: 'POST', body: { items: [], couponCode: 'NEST10' }, cookie: 'buynest_at=1|ACCESS' })
@@ -527,7 +528,9 @@ describe('catalog and shop (VITE_API_PROVIDER=laravel)', () => {
     expect(await response.json()).toEqual({ message: 'Please sign in to check out.', code: 'guest_checkout_disabled' })
   })
 
-  it('cart/validate is asked again as a guest when the session expired', async () => {
+  // Phase 28 (R10): this test used to expect a second, guest-priced request (the bug: group
+  // discount and points disappeared). An expired session is now the API's 401: the browser renews it and asks again.
+  it('cart/validate answers 401 when the session expired (never guest prices for a customer)', async () => {
     const calls = fakeUpstream({})
     vi.stubGlobal('fetch', async (url, init = {}) => {
       calls.push({ init })
@@ -535,8 +538,8 @@ describe('catalog and shop (VITE_API_PROVIDER=laravel)', () => {
       return new Response(JSON.stringify(status === 401 ? { message: 'Unauthenticated.' } : { data: CART }), { status, headers: { 'Content-Type': 'application/json' } })
     })
     const response = await call('cart/validate', { service: 'shop', method: 'POST', body: { items: [] }, cookie: 'buynest_at=old' })
-    expect(response.status).toBe(200)
-    expect(calls).toHaveLength(2)
+    expect(response.status).toBe(401)
+    expect(calls).toHaveLength(1)
   })
 
   it('orders carry shipments (https tracking links only), invoices, and refunds', async () => {

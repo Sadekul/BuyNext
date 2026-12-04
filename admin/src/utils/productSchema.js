@@ -47,18 +47,19 @@ export const productSchema = z.object({
   if (values.type !== 'gift_card') return
   const amounts = parseAmounts(values.giftCardAmounts)
   const custom = [values.giftCardMinAmount, values.giftCardMaxAmount].map((text) => text.trim())
-  if (amounts === null) context.addIssue({ code: 'custom', path: ['giftCardAmounts'], message: 'List amounts from 1 to 10,000 separated by commas, like 25, 50, 100.' })
+  if (amounts === null) context.addIssue({ code: 'custom', path: ['giftCardAmounts'], message: 'List amounts from 1 to 1,000,000 separated by commas, like 25, 50, 100.' })
   else if (amounts.length === 0 && !custom[0] && !custom[1]) context.addIssue({ code: 'custom', path: ['giftCardAmounts'], message: 'Give at least one amount, or a custom amount range.' })
   const [min, max] = custom.map((text) => (text === '' ? null : Number(text)))
   const badMoney = (value) => value !== null && (!Number.isFinite(value) || value < 1 || value > GIFT_CARD_LIMIT || !hasCents(value))
-  if (badMoney(min)) context.addIssue({ code: 'custom', path: ['giftCardMinAmount'], message: 'Enter an amount from 1 to 10,000, with at most 2 decimals.' })
-  if (badMoney(max)) context.addIssue({ code: 'custom', path: ['giftCardMaxAmount'], message: 'Enter an amount from 1 to 10,000, with at most 2 decimals.' })
+  if (badMoney(min)) context.addIssue({ code: 'custom', path: ['giftCardMinAmount'], message: 'Enter an amount from 1 to 1,000,000, with at most 2 decimals.' })
+  if (badMoney(max)) context.addIssue({ code: 'custom', path: ['giftCardMaxAmount'], message: 'Enter an amount from 1 to 1,000,000, with at most 2 decimals.' })
   if ((min === null) !== (max === null)) context.addIssue({ code: 'custom', path: [min === null ? 'giftCardMinAmount' : 'giftCardMaxAmount'], message: 'Give both ends of the custom range, or neither.' })
   else if (min !== null && max !== null && !badMoney(min) && !badMoney(max) && max < min) context.addIssue({ code: 'custom', path: ['giftCardMaxAmount'], message: 'The largest amount must be at least the smallest.' })
 })
 
-const GIFT_CARD_LIMIT = 10_000
-/** "25, 50,100" → [25, 50, 100] (sorted, no repeats); null when one isn't an amount from 1 to 10,000. */
+// Phase 28 (R27): the product price cap (was 10,000, too small for taka: a $100 card is ৳11,000).
+const GIFT_CARD_LIMIT = 1_000_000
+/** "25, 50,100" → [25, 50, 100] (sorted, no repeats); null when one isn't an amount from 1 to 1,000,000. */
 export function parseAmounts(text) {
   const parts = text.split(/[\s,]+/).filter(Boolean)
   const amounts = parts.map(Number)

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Services\CustomerCarts;
 use App\Services\DeliveryZones;
+use App\Services\GiftCards;
 use App\Services\Pricing;
 use App\Services\ProductLinks;
 use App\Services\Settings;
@@ -73,7 +74,8 @@ class CartController extends Controller
             'shipping_method' => ['nullable', 'string', Rule::in(array_keys(app(Settings::class)->shippingMethods()))],
             // Phase 10 (part B): a gift card line's amount and recipient, and a gift card to pay with.
             'items.*.gift_card' => ['nullable', 'array'],
-            'items.*.gift_card.amount' => ['required_with:items.*.gift_card', 'numeric', 'decimal:0,2', 'min:0.01', 'max:100000'],
+            // Phase 28 (R27): the product's own amounts / range decide; this only bounds the number.
+            'items.*.gift_card.amount' => ['required_with:items.*.gift_card', 'numeric', 'decimal:0,2', 'min:0.01', 'max:'.GiftCards::MAX_AMOUNT],
             'items.*.gift_card.recipient_name' => ['required_with:items.*.gift_card', 'string', 'max:120'],
             'items.*.gift_card.recipient_email' => ['required_with:items.*.gift_card', 'string', 'email', 'max:190'],
             'items.*.gift_card.message' => ['nullable', 'string', 'max:500'],

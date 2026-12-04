@@ -599,6 +599,34 @@ Asked by the owner ("you should start fixing"): the money bugs from the review (
 
 Checks: backend 807 (27 new; Pint clean); frontend 1,301 unit tests (7 new); admin 351 (3 new); browser checks on the dev server 2,604 passed, 0 failed; on the production build 2,597 passed, 0 failed.
 
+## Phase 28 (the remaining review bugs, README B34) — 2026-11-30 to 2026-12-04
+
+Asked by the owner ("start phase 28"): the last open bugs of [REVIEW_2026-11-29.md](REVIEW_2026-11-29.md); contract: [backend/PHASE28_CONTRACT.md](backend/PHASE28_CONTRACT.md). Two agents: builder A (backend), builder B (storefront, sign-in service, admin and the `bugfixes` browser suite). Every fix began with a test that failed.
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| R27 | Medium | Gift card amounts capped at 10,000 (server, admin, sign-in service): a $100 card becomes ৳11,000 after the switch | One limit, `GiftCards::MAX_AMOUNT` = 1,000,000, used everywhere; the bug-fix suite makes its own gift card product to check it |
+| R9 | Medium | Saved carts broke when "Standard" delivery was switched off (the sign-in service always asked for it) | No method is sent until the shopper picks one; the API's default (the first enabled method) is used |
+| R10 | Medium | After an hour on the site, a signed-in customer's cart was priced as a guest's (no group discount, no points) | Pricing goes through the session renewal; the sign-in service answers 401 instead of quietly pricing as a guest; saved-cart bookkeeping only counts customer pricing |
+| R12 | Medium | On Vercel a visitor could fake their address (a Netlify-only header was trusted first) | The header is chosen by host (Vercel, Netlify, otherwise the socket address) |
+| R16 | Low | Orders → Export CSV ignored the Delivery status filter | Passed through the admin and the sign-in service; a backend test covers the CSV |
+| R17 | Low | Shipments, Customers, audit log and gift card report date filters cut days in UTC | The store time zone's day bounds, as the reports use |
+| R18 | Low | An expired staff session never went back to sign-in | A "session ended" event: the admin shows sign-in and returns to the same page |
+| R19 | Low | View-only staff didn't see Delivery zones in the menu | The menu entry needs `settings.view` (the page has a read-only mode) |
+| R21 | Low | Pathao messages could move a parcel to a wrong status | Non-delivery events and unknown statuses keep the parcel's status (unknown ones log a warning); `exchanged` added |
+| R22 | Low | Order and customer CSV exports loaded everything into memory | Streamed in batches: a 3,000-order export used 33 MB before, 6 MB now, and stays flat |
+| R23 | Low | One malformed cookie broke every store request | Cookies that can't be decoded are kept raw, never thrown |
+| R25 | Low | The printed invoice and the footer showed a made-up US phone number | The store's own support phone and email from the settings, or nothing |
+
+Problems found while checking, and what was done:
+
+- **A guest cash on delivery order sometimes wasn't placed** in the first full runs (once on dev in `sms`, once on production in `launch`; no server error, no order). Six guest orders in a row, also with slow images, were all placed. `watchPlaceOrder()` (in `e2e/lib.mjs`, used by `launch` and `sms`) now records why if it happens again; it didn't happen in the final runs.
+- **The run stopped by the owner on 2026-11-30 left test data behind** (in `extras`, not `launch` as first noted): two test products, an unpaid PayPal test order, a test analytics id, a search term, a demo saved cart and 4 Tartan Dress units of stock. Removed the way the suite's own clean-up does before the final runs (the unpaid order was cancelled, which returned one unit; the other 3 were put back by hand).
+- **`courier`: 2 failures on dev, also when run alone.** The booking dialog loads City, Zone and Area at the same time; when Zone answered first, the test checked City while it still said "Loading…". A timing problem in the test, not in the store (staff only see "Loading…" for a moment): the test now waits for both lists; 113 / 113 alone and in the production run.
+- **Found, not fixed here:** R28 (the sign-in service still buffers big CSV exports), R29 (the Google Fonts stylesheet holds up the page when fonts.googleapis.com hangs), and the 40 bugs of the second review ([REVIEW_2026-12-04.md](REVIEW_2026-12-04.md), R30–R69), which phases 29–31 fix. One admin unit test (HomeSlider *switches to the slider … Bangla title*) times out under heavy load; phase 31 makes it lighter.
+
+Checks: backend 826 (19 new; Pint clean); frontend 1,325 unit tests (24 new); admin 360 (9 new); browser checks on the dev server 2,614 passed (+2 courier timing failures, fixed and passed alone), on the production build 2,609 passed, 0 failed.
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

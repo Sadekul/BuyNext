@@ -251,7 +251,7 @@ class BanglaCatalogTest extends TestCase
         $product->saveTranslation('bn', ['name' => 'হেডফোন', 'meta_title' => 'হেডফোন কিনুন']);
 
         $this->app['auth']->forgetGuards();
-        $csv = $this->get('/api/admin/v1/products/export.csv', $this->admin)->assertOk()->getContent();
+        $csv = $this->get('/api/admin/v1/products/export.csv', $this->admin)->assertOk()->streamedContent(); // phase 28: streamed
         $lines = array_map(fn ($line) => str_getcsv($line, escape: ''), array_filter(explode("\n", trim($csv))));
         $this->assertSame(['name_bn', 'short_description_bn', 'description_bn', 'meta_title_bn', 'meta_description_bn'], array_slice($lines[0], -5));
         $this->assertSame(['হেডফোন', '', '', 'হেডফোন কিনুন', ''], array_slice($lines[1], -5));

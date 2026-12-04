@@ -181,7 +181,7 @@ class NewsletterTest extends TestCase
         $this->asAdmin($this->headers, 'GET', '/api/admin/v1/newsletter/subscribers?status=pending')->assertOk()
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.email', '=b@example.com')
             ->assertJsonPath('meta.counts', ['pending' => 1, 'subscribed' => 1, 'unsubscribed' => 0]);
-        $csv = $this->asAdmin($this->headers, 'GET', '/api/admin/v1/newsletter/subscribers/export.csv')->assertOk()->getContent();
+        $csv = $this->asAdmin($this->headers, 'GET', '/api/admin/v1/newsletter/subscribers/export.csv')->assertOk()->streamedContent(); // phase 28: streamed
         $this->assertStringContainsString("'=b@example.com", $csv);
         $this->asAdmin($this->headers, 'POST', "/api/admin/v1/newsletter/subscribers/{$b->id}/unsubscribe")->assertOk()
             ->assertJsonPath('data.status', 'unsubscribed');

@@ -76,9 +76,19 @@ function renewSession() {
 }
 
 /**
+ * Phase 28 (R18): sent on `window` when the session can't be renewed any more
+ * (the sign-in service refused the refresh token and deleted the session
+ * cookies). AdminAuthProvider listens and switches to signed out, so the
+ * layout opens the sign-in page (and returns to this page afterwards).
+ */
+export const SESSION_ENDED_EVENT = 'buynest:admin-session-ended'
+const isSessionRefusal = (error) => error instanceof ApiError && [400, 401, 403].includes(error.status)
+
+/**
  * A request that needs the session. On 401 it renews the session once and
- * retries; if renewal fails, the original 401 is thrown (the app then shows
- * the sign-in page).
+ * retries; if renewal fails, the original 401 is thrown. When the renewal was
+ * refused (the session is over, not a network or server problem), the app is
+ * told too (SESSION_ENDED_EVENT) and shows the sign-in page.
  */
 export async function request(path, options) {
   try {
@@ -87,7 +97,8 @@ export async function request(path, options) {
     if (!(error instanceof ApiError && error.status === 401) || path.startsWith('/api/admin/auth/')) throw error
     try {
       await renewSession()
-    } catch {
+    } catch (renewError) {
+      if (isSessionRefusal(renewError)) window.dispatchEvent(new Event(SESSION_ENDED_EVENT))
       throw error
     }
     return send(path, options)

@@ -17,13 +17,29 @@
 // you have yourself…" and no role is created.
 // R1, R2 and R20 are covered by backend tests (the browser can't send renewals from many addresses or read the database).
 //
+//
+// Phase 28 (docs/backend/PHASE28_CONTRACT.md), the last review bugs:
+// R16 (Orders → Export CSV ignored the Delivery status filter): a delivery status that some orders have (and not all)
+// is picked through the API; the Orders grid is filtered by it ("Delivery progress"), Export CSV is downloaded, and
+// its order numbers are exactly the API's orders with that status.
+// R19 ("Delivery zones" missing for view-only staff): a throwaway admin with the seeded Viewer role sees "Delivery
+// zones" in the menu; the page opens read-only (no Add zone, no Edit buttons).
+// R25 (the printed invoice showed a made-up US phone number): the store's support phone is set to a test number;
+// Ava's printable invoice page shows it and no "555" number.
+// R27 (gift card amounts capped at 10,000): a gift card product gets an 11,000 amount through the admin form (saved,
+// the API has it), then its amounts are put back.
+// R9, R10, R12, R18 and R23 are covered by unit and proxy tests (switching delivery methods off, an hour-old session,
+// a host's headers, a session expiring mid-page and a malformed cookie can't be staged safely here).
+//
 // Put back (in finally, even on failure): the product's name and stock; the order cancelled; the throwaway customer
-// deleted; the throwaway admins moved to the Viewer role and deactivated; the throwaway role deleted. Leftovers of an
-// interrupted earlier run (admins, customers, roles, a renamed product) are cleaned the same way first. Left behind on
+// deleted; the throwaway admins moved to the Viewer role and deactivated; the throwaway role deleted; (phase 28) the
+// store's support phone and the gift card product's amounts as they were. Leftovers of an interrupted earlier run
+// (admins, customers, roles, a renamed product, the test support phone) are cleaned the same way first. Left behind on
 // purpose (like the other suites): the cancelled order, emails in the dev mailbox and the audit entries.
-import { ADMIN_USER, BASE, LARAVEL, LARAVEL_URL, adminSignIn, axeViolations, launch, reporter, visible, watchErrors } from './lib.mjs'
+import { readFileSync } from 'node:fs'
+import { ADMIN_USER, BASE, LARAVEL, LARAVEL_URL, SHOPPER, adminSignIn, axeViolations, launch, reporter, storefrontSignIn, visible, watchErrors } from './lib.mjs'
 
-const report = reporter('bugfixes: phase 26 (product saves keep the stock, Sales staff phone orders, staff managers can’t raise their own power)')
+const report = reporter('bugfixes: phases 26 and 28 (product saves keep the stock, Sales staff phone orders, staff managers can’t raise their own power; CSV delivery filter, Delivery zones for viewers, the invoice phone, taka gift cards)')
 const { log } = report
 if (!LARAVEL) {
   console.log('(Skipped: needs the BuyNest API, E2E_ACCOUNTS=laravel)')
@@ -41,6 +57,12 @@ const NAME_MARK = ' (bugfix '
 const sales = { email: `${SALES_PREFIX}${run}@buynest.test`, password: 'SalesBugfix2026pass', name: 'Sami Sales' }
 const manager = { email: `${MANAGER_PREFIX}${run}@buynest.test`, password: 'ManagerBugfix2026pass', name: 'Mona Manager' }
 const customer = { first_name: 'Rafi', last_name: 'Bugfix', email: `${CUSTOMER_PREFIX}${run}@buynest.test`, phone: '+8801712345678' }
+// Phase 28.
+const VIEWER_PREFIX = 'viewer.bugfix.'
+const viewer = { email: `${VIEWER_PREFIX}${run}@buynest.test`, password: 'ViewerBugfix2026pass', name: 'Vera Viewer' }
+const TEST_PHONE = '+880 1700-280028' // the support phone R25 sets for a moment (a leftover is recognised by it)
+const GIFT_CARD_TEST_AMOUNT = 11_000
+const DELIVERY_STATUSES = ['booked', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'partly_delivered', 'on_hold', 'returned', 'cancelled', 'shipped']
 const OWN_ROLE = /You can't change the permissions of your own role\. Ask an Owner\./
 const NOT_YOURS = /You can only give permissions you have yourself/
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -66,7 +88,8 @@ const api = async (path, { method = 'GET', token, body } = {}) => {
 const errors = []
 let owner = null
 let browser = null
-const made = { salesId: null, managerId: null, roleId: null, customerId: null, order: null, product: null } // product: { id, name, stock }
+// product: { id, name, stock }; phase 28: viewerId, supportPhone ({ value } as it was), giftCard ({ id, amounts, min, max } as it was).
+const made = { salesId: null, managerId: null, roleId: null, customerId: null, order: null, product: null, viewerId: null, supportPhone: null, giftCard: null, giftCardProductId: null }
 const admin$ = (path, options = {}) => api(`/api/admin/v1${path}`, { token: owner, ...options })
 const listAll = async (path) => {
   const found = []
@@ -85,6 +108,7 @@ try {
   await cleanLeftovers()
   browser = await launch()
   await runChecks()
+  await runPhase28Checks()
 } catch (error) {
   log(false, `suite stopped early: ${error.message.split('\n')[0]}`)
 } finally {
@@ -296,6 +320,157 @@ async function runChecks() {
   })
 }
 
+// ---------------------------------------------------------------- Phase 28 checks
+async function runPhase28Checks() {
+  async function part(name, body) {
+    try {
+      await body()
+    } catch (error) {
+      log(false, `${name} stopped early: ${error.message.split('\n')[0]}`)
+    }
+  }
+  async function adminPage(account = ADMIN_USER) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, bypassCSP: true, acceptDownloads: true })
+    context.setDefaultTimeout(15000)
+    const page = watchErrors(await context.newPage(), errors)
+    await adminSignIn(page, account)
+    await page.getByRole('navigation', { name: 'Admin' }).waitFor({ timeout: 20000 })
+    return page
+  }
+  const axe = async (page, name) => {
+    const violations = await axeViolations(page)
+    log(violations.length === 0, `axe ${name}: ${violations.join(', ') || 'no violations'}`)
+  }
+  const totalOf = async (query) => (await admin$(`/orders?${query}${query ? '&' : ''}per_page=1`)).body?.meta?.total ?? 0
+
+  // ---------- R16: Orders → Export CSV keeps the Delivery status filter ----------
+  await part('R16 orders CSV', async () => {
+    const all = await totalOf('')
+    let status = null
+    let count = 0
+    for (const candidate of DELIVERY_STATUSES) {
+      const found = await totalOf(`delivery_status=${candidate}`)
+      if (found > 0 && found < all && (status === null || found < count)) [status, count] = [candidate, found]
+    }
+    if (!status) {
+      console.log(`(R16 skipped: no delivery status that some, but not all, of the ${all} orders have)`)
+      return
+    }
+    const expected = (await listAll(`/orders?delivery_status=${status}`)).map((order) => order.number).sort()
+    const page = await adminPage()
+    await page.goto(`${BASE}/admin/orders`, { waitUntil: 'networkidle' })
+    await page.getByLabel('Delivery progress').selectOption(status)
+    await page.waitForURL((url) => url.searchParams.get('delivery') === status)
+    await page.waitForLoadState('networkidle')
+    const link = page.getByRole('link', { name: 'Export CSV' })
+    const href = new URL(await link.getAttribute('href'), BASE)
+    log(href.searchParams.get('delivery') === status, `Export CSV carries the filter (${href.pathname}${href.search})`)
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), link.click()])
+    const path = await file.path()
+    const text = path ? readFileSync(path, 'utf8').replace(/^\uFEFF/, '') : ''
+    const numbers = text
+      .split(/\r?\n/)
+      .slice(1)
+      .filter(Boolean)
+      .map((line) => line.split(',')[0].replace(/^"|"$/g, ''))
+      .sort()
+    log(
+      numbers.length === expected.length && numbers.every((number, index) => number === expected[index]) && numbers.length < all,
+      `the CSV has only the ${count} order(s) with delivery status "${status}" (CSV ${numbers.length} rows, API ${expected.length}, all orders ${all})`,
+    )
+    await page.context().close()
+  })
+
+  // ---------- R19: Delivery zones for view-only staff ----------
+  await part('R19 Delivery zones for viewers', async () => {
+    const role = (await rolesNow()).find((item) => item.name === 'Viewer')
+    if (!role) throw new Error('no Viewer role')
+    const created = await admin$('/admins', { method: 'POST', body: { name: viewer.name, email: viewer.email, password: viewer.password, role_id: role.id } })
+    made.viewerId = created.body?.data?.id ?? null
+    log(created.status === 201 && Boolean(made.viewerId), `a view-only admin with the Viewer role (${viewer.email}, ${created.status})`)
+    if (!made.viewerId) throw new Error('no viewer admin')
+    const page = await adminPage(viewer)
+    const entry = page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Delivery zones', exact: true })
+    log(await visible(entry, 10000), '"Delivery zones" is in the Viewer’s menu')
+    await entry.click()
+    await page.waitForURL(/\/admin\/settings\/delivery-zones/)
+    log(await visible(page.getByRole('heading', { name: 'Delivery zones', level: 1 })), 'the Delivery zones page opens for the Viewer')
+    await page.waitForLoadState('networkidle')
+    const addZone = await page.getByRole('button', { name: 'Add zone' }).count()
+    const editButtons = await page.getByRole('button', { name: /^Edit / }).count()
+    log(addZone === 0 && editButtons === 0, `read-only: no Add zone (${addZone}), no Edit buttons (${editButtons})`)
+    await axe(page, 'Delivery zones for a Viewer')
+    await page.context().close()
+  })
+
+  // ---------- R25: the printed invoice shows the store's own phone ----------
+  await part('R25 invoice phone', async () => {
+    const settings = (await admin$('/settings')).body?.data?.general
+    if (!settings) throw new Error('could not read the store settings')
+    // Ava's orders with an invoice (the documents and launch suites make them).
+    let target = null
+    for (const order of (await admin$(`/orders?search=${encodeURIComponent(SHOPPER.email)}&per_page=50`)).body?.data ?? []) {
+      const detail = (await admin$(`/orders/${order.number}`)).body?.data
+      const invoice = detail?.invoices?.[0]
+      if (invoice && String(detail.email).toLowerCase() === SHOPPER.email) {
+        target = { order: order.number, invoice: invoice.number }
+        break
+      }
+    }
+    if (!target) {
+      console.log(`(R25 skipped: ${SHOPPER.email} has no invoiced order yet; the documents suite makes one)`)
+      return
+    }
+    made.supportPhone = { value: settings.support_phone ?? null }
+    const set = await admin$('/settings', { method: 'PATCH', body: { general: { support_phone: TEST_PHONE } } })
+    log(set.status === 200, `the store's support phone is set to ${TEST_PHONE} for this check (${set.status})`)
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, bypassCSP: true })
+    context.setDefaultTimeout(15000)
+    const shop = watchErrors(await context.newPage(), errors)
+    await storefrontSignIn(shop, SHOPPER)
+    await shop.goto(`${BASE}/account/orders/${target.order}/invoices/${target.invoice}`, { waitUntil: 'networkidle' })
+    await shop.getByRole('heading', { name: new RegExp(target.invoice) }).first().waitFor()
+    const article = squash(await shop.locator('article.invoice').innerText())
+    log(article.includes(TEST_PHONE) && !/555/.test(article), `the invoice ${target.invoice} shows the store's phone ${TEST_PHONE}, no made-up 555 number`)
+    await context.close()
+  })
+
+  // ---------- R27: an 11,000 gift card amount through the admin form ----------
+  await part('R27 gift card amount', async () => {
+    let card = (await listAll('/products')).find((item) => item.type === 'gift_card')
+    if (!card) {
+      // The dev data has no gift card product: make a throwaway draft one (deleted in the clean-up), so the check never skips.
+      const created = await admin$('/products', {
+        method: 'POST',
+        body: { name: `Gift card (bugfix ${run})`, category: 'home-decoration', price: 50, stock_quantity: 0, status: 'draft', type: 'gift_card', gift_card_amounts: [25, 50, 100] },
+      })
+      log(created.status === 201, `no gift card product in the dev data: a throwaway draft one made (#${created.body?.data?.id}, ${created.status})`)
+      if (created.status !== 201) return
+      card = created.body.data
+      made.giftCardProductId = card.id
+    }
+    const before = (await admin$(`/products/${card.id}`)).body?.data
+    const options = before?.gift_card ?? {}
+    const amounts = (options.amounts ?? []).map(Number)
+    made.giftCard = { id: card.id, amounts, min: options.custom?.min ?? null, max: options.custom?.max ?? null }
+    const page = await adminPage()
+    await page.goto(`${BASE}/admin/products/${card.id}`, { waitUntil: 'networkidle' })
+    const field = page.getByLabel(/^Amount choices/)
+    await field.waitFor()
+    // 11,000 (a $100 card in taka); one more if the product already offers it (the save must change something).
+    const testAmount = amounts.includes(GIFT_CARD_TEST_AMOUNT) ? GIFT_CARD_TEST_AMOUNT + 1 : GIFT_CARD_TEST_AMOUNT
+    const next = [...new Set([...amounts, testAmount])].sort((a, b) => a - b).slice(-10)
+    await field.fill(next.join(', '))
+    const answer = page.waitForResponse((item) => item.request().method() === 'PUT' && new URL(item.url()).pathname === `/api/admin/products/${card.id}`)
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    const status = (await answer).status()
+    log(status === 200 && (await visible(page.getByText('Changes saved.'), 10000)), `the form saves amounts with ${testAmount.toLocaleString('en-US')} (PUT ${status})`)
+    const saved = ((await admin$(`/products/${card.id}`)).body?.data?.gift_card?.amounts ?? []).map(Number)
+    log(saved.includes(testAmount), `the API has the amounts ${saved.join(', ')}`)
+    await page.context().close()
+  })
+}
+
 // ---------------------------------------------------------------- Cleanup
 /** Moves an admin to the Viewer role (so a throwaway role can go) and deactivates it. */
 async function retireAdmin(id) {
@@ -321,9 +496,17 @@ async function cleanLeftovers() {
   for (const person of await listAll(`/customers?search=${encodeURIComponent(CUSTOMER_PREFIX)}`)) if (ours(person, [CUSTOMER_PREFIX])) await removeCustomer(person)
   for (const role of await rolesNow()) if (role.name.startsWith(ROLE_PREFIX) || role.name.startsWith(GRANT_PREFIX)) await admin$(`/roles/${role.id}`, { method: 'DELETE' })
   for (const product of await listAll(`/products?search=${encodeURIComponent(NAME_MARK.trim())}`)) {
+    // Phase 28: a throwaway gift card product an interrupted run made is deleted, not renamed.
+    if (String(product.name).startsWith(`Gift card${NAME_MARK}`) && product.type === 'gift_card') {
+      await admin$(`/products/${product.id}`, { method: 'DELETE' })
+      continue
+    }
     const at = String(product.name).indexOf(NAME_MARK)
     if (at > 0) await admin$(`/products/${product.id}`, { method: 'PATCH', body: { name: product.name.slice(0, at) } })
   }
+  // Phase 28: a throwaway viewer, and the test support phone (an interrupted run can't know the old one: emptied).
+  for (const person of await listAll('/admins')) if (ours(person, [VIEWER_PREFIX]) && person.is_active !== false) await retireAdmin(person.id)
+  if ((await admin$('/settings')).body?.data?.general?.support_phone === TEST_PHONE) await admin$('/settings', { method: 'PATCH', body: { general: { support_phone: null } } })
 }
 
 async function cleanup() {
@@ -350,7 +533,25 @@ async function cleanup() {
     if (made.customerId) await removeCustomer({ id: made.customerId, email: customer.email })
   })
   await attempt('the admins', async () => {
-    for (const id of [made.salesId, made.managerId].filter(Boolean)) await retireAdmin(id)
+    for (const id of [made.salesId, made.managerId, made.viewerId].filter(Boolean)) await retireAdmin(id)
+  })
+  // Phase 28.
+  await attempt('the support phone', async () => {
+    if (!made.supportPhone) return
+    const answer = await admin$('/settings', { method: 'PATCH', body: { general: { support_phone: made.supportPhone.value } } })
+    if (answer.status !== 200) throw new Error(`PATCH settings answered ${answer.status}`)
+  })
+  await attempt('the throwaway gift card product', async () => {
+    if (!made.giftCardProductId) return
+    const answer = await admin$(`/products/${made.giftCardProductId}`, { method: 'DELETE' })
+    if (![200, 204, 404].includes(answer.status)) throw new Error(`DELETE products/${made.giftCardProductId} answered ${answer.status}`)
+    made.giftCard = null // nothing to put back: the product is gone
+  })
+  await attempt('the gift card amounts', async () => {
+    if (!made.giftCard) return
+    const { id, amounts, min, max } = made.giftCard
+    const answer = await admin$(`/products/${id}`, { method: 'PATCH', body: { gift_card_amounts: amounts, gift_card_min_amount: min, gift_card_max_amount: max } })
+    if (answer.status !== 200) throw new Error(`PATCH products/${id} answered ${answer.status} ${JSON.stringify(answer.body?.errors ?? answer.body?.message ?? '')}`)
   })
   await attempt('the role', async () => {
     if (!made.roleId) return
@@ -363,14 +564,21 @@ async function cleanup() {
   const orderStatus = made.order ? (await admin$(`/orders/${made.order}`)).body?.data?.status : 'cancelled'
   const customerGone = !made.customerId || (await admin$(`/customers/${made.customerId}`)).status === 404
   const admins = await listAll('/admins')
-  const adminsOff = [made.salesId, made.managerId].filter(Boolean).every((id) => admins.find((item) => item.id === id)?.is_active === false)
+  const adminsOff = [made.salesId, made.managerId, made.viewerId].filter(Boolean).every((id) => admins.find((item) => item.id === id)?.is_active === false)
   const rolesLeft = (await rolesNow()).filter((role) => role.name.startsWith(ROLE_PREFIX) || role.name.startsWith(GRANT_PREFIX)).map((role) => role.name)
+  // Phase 28: the support phone and the gift card amounts as they were.
+  const phoneNow = made.supportPhone ? ((await admin$('/settings')).body?.data?.general?.support_phone ?? null) : null
+  const phoneBack = !made.supportPhone || phoneNow === made.supportPhone.value
+  const amountsNow = made.giftCard ? ((await admin$(`/products/${made.giftCard.id}`)).body?.data?.gift_card?.amounts ?? []).map(Number) : []
+  const amountsBack = !made.giftCard || JSON.stringify([...amountsNow].sort((a, b) => a - b)) === JSON.stringify([...made.giftCard.amounts].sort((a, b) => a - b))
+  const giftProductGone = !made.giftCardProductId || (await admin$(`/products/${made.giftCardProductId}`)).status === 404
+  const allBack = giftProductGone && problems.length === 0 && productBack && orderStatus === 'cancelled' && customerGone && adminsOff && rolesLeft.length === 0 && phoneBack && amountsBack
   log(
-    problems.length === 0 && productBack && orderStatus === 'cancelled' && customerGone && adminsOff && rolesLeft.length === 0,
-    `cleanup: the product's name and stock as at the start, the order cancelled, the customer deleted, the admins deactivated, the role deleted${
-      problems.length || !productBack || orderStatus !== 'cancelled' || !customerGone || !adminsOff || rolesLeft.length
-        ? ` — left: ${JSON.stringify({ problems, product: product && { name: product.name, stock: product.stock_quantity }, orderStatus, customerGone, adminsOff, rolesLeft })}`
-        : ''
+    allBack,
+    `cleanup: the product's name and stock as at the start, the order cancelled, the customer deleted, the admins deactivated, the role deleted, the support phone and gift card amounts as they were${
+      allBack
+        ? ''
+        : ` — left: ${JSON.stringify({ problems, product: product && { name: product.name, stock: product.stock_quantity }, orderStatus, customerGone, adminsOff, rolesLeft, phoneNow, amountsNow })}`
     }`,
   )
 }

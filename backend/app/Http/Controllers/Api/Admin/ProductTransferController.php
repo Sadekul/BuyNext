@@ -14,9 +14,9 @@ use App\Services\ProductLinks;
 use App\Support\Csv;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Product import and export as CSV (Magento's System → Data Transfer),
@@ -55,16 +55,20 @@ class ProductTransferController extends Controller
 
     public function __construct(private Audit $audit, private ProductLinks $links) {}
 
-    /** GET /api/admin/v1/products/export.csv - the same filters as the product list. */
-    public function export(Request $request): Response
+    /**
+     * GET /api/admin/v1/products/export.csv - the same filters (and order) as the product list.
+     * Phase 28 (R22): streamed, reading the products 200 at a time (they bring images, links and translations).
+     */
+    public function export(Request $request): StreamedResponse
     {
         $data = $request->validate(ProductController::filterRules());
 
-        $rows = [];
-        ProductController::filtered($data)->with(['category', 'brand', 'images', 'links.linked', 'translations'])->get()->each(function (Product $product) use (&$rows) {
+        // lazy() pages through the list's own order (sort column, then id), so the file's order doesn't change.
+        $rows = ProductController::filtered($data)->with(['category', 'brand', 'images', 'links.linked', 'translations'])->lazy(200)->map(function (Product $product) {
             $skus = fn (string $type) => $product->links->where('type', $type)->filter(fn ($link) => $link->linked)->sortBy('position')
                 ->map(fn ($link) => $link->linked->sku)->implode('|');
-            $rows[] = [
+
+            return [
                 $product->sku,
                 $product->name,
                 $product->category?->slug,
@@ -86,7 +90,7 @@ class ProductTransferController extends Controller
             ];
         });
 
-        return Csv::download('products-'.now()->format('Y-m-d').'.csv', self::COLUMNS, $rows);
+        return Csv::stream('products-'.now()->format('Y-m-d').'.csv', self::COLUMNS, $rows);
     }
 
     /**

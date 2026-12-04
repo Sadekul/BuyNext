@@ -231,7 +231,7 @@ function withVariantLabels(lines, items) {
 function CheckoutForm({ defaultValues, isCheckingPrices, refreshProducts, settings, savedAddresses = [], addressBookFull = false, group = null, requiresShipping = true }) {
   const { t } = useTranslation('checkout')
   const cart = useCart()
-  const { user, isAuthenticated, authorizedRequest } = useAuth()
+  const { user, status, isAuthenticated, authorizedRequest } = useAuth()
   const { placeOrder } = useOrders()
   const navigate = useNavigate()
   const location = useLocation()
@@ -341,7 +341,9 @@ function CheckoutForm({ defaultValues, isCheckingPrices, refreshProducts, settin
     place: REAL_SHOP ? place : undefined,
     paymentMethod: REAL_SHOP && settings.cod && paymentMethod ? paymentMethod : undefined,
   }
-  const pricing = useQuery({ ...cartPricingQuery(pricingInput), enabled: REAL_SHOP })
+  // Phase 28 (R10): a signed-in customer's pricing renews an expired session instead of falling back
+  // to guest prices; none while the session is still being checked (that check may be renewing it).
+  const pricing = useQuery({ ...cartPricingQuery(pricingInput, isAuthenticated ? authorizedRequest : undefined), enabled: REAL_SHOP && status !== 'checking' })
   const serverCart = REAL_SHOP ? pricing.data : null
 
   const localCoupon = REAL_SHOP ? null : cart.couponCode

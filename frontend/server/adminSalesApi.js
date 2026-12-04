@@ -6,7 +6,7 @@ import { localeRule } from './adminPhase13Api.js'
 // Phase 14: Bangladesh addresses (division, district, area; mobile numbers), the grid's zone/COD/confirmation filters.
 import { BD_MOBILE_MESSAGE, bdAddressPlaces, bdMobile, bdPostcode, isBangladesh, orderPhase14Filters } from './adminPhase14Api.js'
 // Phase 18: the Bangladesh couriers as carriers.
-import { MANUAL_CARRIERS } from './adminPhase18Api.js'
+import { MANUAL_CARRIERS, orderPhase18Filters } from './adminPhase18Api.js'
 
 /*
  * Phase 6 admin routes (docs/backend/PHASE6_CONTRACT.md), Laravel only:
@@ -367,7 +367,7 @@ export function customerFilters(url) {
   }
 }
 
-/** ?q&status&paymentStatus of the order grid. */
+/** ?q&status&paymentStatus (+ phase 14's and phase 18's filters) of the order grid. */
 const ORDER_STATUSES = ['pending_payment', 'processing', 'shipped', 'delivered', 'cancelled', 'closed']
 function orderFilters(url) {
   const params = new URLSearchParams()
@@ -381,6 +381,8 @@ function orderFilters(url) {
   if (['storefront', 'admin'].includes(source)) params.set('source', source)
   // Phase 14: delivery zone, cash on delivery, phone confirmation.
   for (const [key, value] of Object.entries(orderPhase14Filters(url))) params.set(key, value)
+  // Phase 28 (R16): the latest parcel's delivery status, mapped like the grid's (adminApi.js).
+  for (const [key, value] of Object.entries(orderPhase18Filters(url))) params.set(key, value)
   return params
 }
 

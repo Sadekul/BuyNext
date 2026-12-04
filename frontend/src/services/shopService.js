@@ -57,12 +57,15 @@ export function submitReview(productId, { rating, title, comment, photos = [] })
  * guest's `email` lets it check "one use per customer" before checkout; a
  * signed-in customer is recognised by the session cookie. The shipping
  * `country` (sent only when the store charges tax) lets the server work out the tax.
+ * Phase 28: `pricedFor` ('customer' | 'guest') says whom the cart was priced (and, for a
+ * customer, saved) for; an expired customer session is a 401 (wrap in authorizedRequest).
  */
 export async function validateCart({ items, couponCode, shippingMethod, email, country, giftCardCode, rewardPoints, place, paymentMethod }, { signal } = {}) {
   const body = {
     items: cartLines(items),
     couponCode: couponCode || null,
-    // null: a cart of gift cards only (phase 10), which needs no delivery. Left out: standard delivery.
+    // null: a cart of gift cards only (phase 10), which needs no delivery. Left out: the store's
+    // default method (phase 28: Standard if it's on, else the first enabled one; the API decides).
     ...(shippingMethod !== undefined && { shippingMethod }),
     ...(email && { email }),
     ...(country && { country }),

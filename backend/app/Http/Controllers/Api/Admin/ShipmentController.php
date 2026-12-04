@@ -9,6 +9,7 @@ use App\Mail\ShipmentMail;
 use App\Models\Order;
 use App\Models\Shipment;
 use App\Services\OrderDocuments;
+use App\Services\Reports;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -62,7 +63,7 @@ class ShipmentController extends Controller
 
     /**
      * GET /api/admin/v1/shipments?carrier&delivery_status&from&to&search&page&per_page - newest first.
-     * search: shipment number, tracking number, or order number. from/to: the shipment date (inclusive).
+     * search: shipment number, tracking number, or order number. from/to: the shipment date (inclusive, store time zone).
      */
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -78,8 +79,9 @@ class ShipmentController extends Controller
         $shipments = Shipment::with(['order.items', 'admin', 'events'])
             ->when($data['carrier'] ?? null, fn ($query, $carrier) => $query->where('carrier', $carrier))
             ->when($data['delivery_status'] ?? null, fn ($query, $status) => $query->where('delivery_status', $status))
-            ->when($data['from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', $from.' 00:00:00'))
-            ->when($data['to'] ?? null, fn ($query, $to) => $query->where('created_at', '<=', $to.' 23:59:59'))
+            // Phase 28 (R17): the store time zone's days, as the list shows the dates.
+            ->when($data['from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', app(Reports::class)->dayBounds($from)[0]))
+            ->when($data['to'] ?? null, fn ($query, $to) => $query->where('created_at', '<=', app(Reports::class)->dayBounds($to)[1]))
             ->when($data['search'] ?? null, function ($query, $search) {
                 $like = '%'.addcslashes($search, '%_\\').'%';
                 $query->where(fn ($q) => $q->where('number', 'like', $like)->orWhere('tracking_number', 'like', $like)

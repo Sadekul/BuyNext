@@ -28,6 +28,7 @@ import {
   SHOPPER,
   SHOPPER_2,
   adminSignIn,
+  watchPlaceOrder,
   axeViolations,
   fillEmptyAddress,
   latestCode,
@@ -237,10 +238,18 @@ async function checkoutCod(page, email) {
   }
   await fillEmptyAddress(page)
   await page.getByRole('radio', { name: /Cash on delivery/ }).check()
+  const watch = watchPlaceOrder(page)
+  const label = await placeOrder.innerText().catch(() => '?')
   await placeOrder.click()
   await page.waitForURL(/\/order-confirmation\/BN-/, { timeout: 30000 }).catch(() => {})
   const number = /\/order-confirmation\/(BN-\d+)/.exec(page.url())?.[1] ?? null
   if (number) made.orders.push(number)
+  else {
+    // Phase 28: say why (an order that wasn't placed used to show only as a later "expected string, got object").
+    const shown = await page.locator('[role="alert"], .form-field__error').allInnerTexts().catch(() => [])
+    log(false, `the order wasn't placed (button "${label}", page ${page.url()}): ${watch.describe()}; shown: ${JSON.stringify(shown.filter(Boolean)).slice(0, 300)}`)
+  }
+  watch.stop()
   return number
 }
 /** Nothing secret in the browser's storage: no key, recovery code, challenge, or token. */

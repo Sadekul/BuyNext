@@ -181,6 +181,9 @@ const passThrough = ({ status, data }) => json({ message: data?.message ?? 'The 
 // At most 2 decimals, with a tolerance: in floating point 19.99 * 100 is 1998.9999999999998.
 const hasCents = (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6
 
+const MAX_GIFT_CARD_AMOUNT = 1_000_000
+const isGiftCardAmount = (value) => typeof value === 'number' && value >= 1 && value <= MAX_GIFT_CARD_AMOUNT && hasCents(value)
+
 const PRODUCT_RULES = {
   title: (value) => (typeof value === 'string' && value.trim().length >= 2 && value.trim().length <= 120 ? null : 'Enter a name of 2 to 120 characters.'),
   description: (value) => (typeof value === 'string' && value.length <= 2000 ? null : 'Keep the description under 2000 characters.'),
@@ -196,12 +199,13 @@ const PRODUCT_RULES = {
   // Phase 10 §4 and §5: the weight in grams (table rates), and gift card products with their amounts.
   weight: (value) => (value === null || (Number.isInteger(value) && value >= 0 && value <= 1_000_000) ? null : 'Enter the weight in whole grams, or leave it empty.'),
   type: (value) => (['simple', 'gift_card'].includes(value) ? null : 'Choose a product type.'),
+  // Phase 28 (R27): up to 1,000,000 (the product price cap), so taka cards (৳11,000, ৳55,000) fit.
   giftCardAmounts: (value) =>
-    value === null || (Array.isArray(value) && value.length <= 10 && value.every((amount) => typeof amount === 'number' && amount >= 1 && amount <= 10_000 && hasCents(amount)))
+    value === null || (Array.isArray(value) && value.length <= 10 && value.every((amount) => isGiftCardAmount(amount)))
       ? null
-      : 'List up to 10 amounts from 1 to 10,000.',
-  giftCardMinAmount: (value) => (value === null || (typeof value === 'number' && value >= 1 && value <= 10_000 && hasCents(value)) ? null : 'Enter an amount from 1 to 10,000.'),
-  giftCardMaxAmount: (value) => (value === null || (typeof value === 'number' && value >= 1 && value <= 10_000 && hasCents(value)) ? null : 'Enter an amount from 1 to 10,000.'),
+      : 'List up to 10 amounts from 1 to 1,000,000.',
+  giftCardMinAmount: (value) => (value === null || isGiftCardAmount(value) ? null : 'Enter an amount from 1 to 1,000,000.'),
+  giftCardMaxAmount: (value) => (value === null || isGiftCardAmount(value) ? null : 'Enter an amount from 1 to 1,000,000.'),
   // Phase 11 §2 and §3: specification rows, and related products, up-sells and cross-sells by id (omitted = unchanged).
   // Phase 13: + each row's optional Bangla label and value.
   specifications: (value) => specificationsProblem(value) ?? specificationsBanglaProblem(value),

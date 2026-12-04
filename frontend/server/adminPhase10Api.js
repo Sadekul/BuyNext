@@ -147,7 +147,8 @@ const optionalText = (value, max) => (value === undefined || value === null ? { 
 
 export function validateGiftCard(body) {
   const errors = {}
-  if (!isMoney(body.amount, { min: 1, max: 10_000 })) errors.amount = ['Enter an amount from 1.00 to 10,000.00, with at most 2 decimals.']
+  // Phase 28 (R27): up to 1,000,000 (the product price cap), so a taka card (৳15,000) can be issued.
+  if (!isMoney(body.amount, { min: 1, max: 1_000_000 })) errors.amount = ['Enter an amount from 1.00 to 1,000,000.00, with at most 2 decimals.']
   const name = optionalText(body.recipientName, 120)
   if (name.bad) errors.recipientName = ['Keep the name under 120 characters.']
   const email = optionalText(body.recipientEmail, 190)
@@ -168,7 +169,7 @@ export function validateGiftCard(body) {
 
 export function validateAdjustment(body) {
   const errors = {}
-  if (!isMoney(body.amount, { min: -10_000, max: 10_000 }) || body.amount === 0) errors.amount = ['Enter an amount other than 0, with at most 2 decimals (negative takes money away).']
+  if (!isMoney(body.amount, { min: -1_000_000, max: 1_000_000 }) || body.amount === 0) errors.amount = ['Enter an amount other than 0, with at most 2 decimals (negative takes money away).']
   const note = typeof body.note === 'string' ? body.note.trim() : ''
   if (note.length < 3 || note.length > 500) errors.note = ['Say why the balance changes (3 to 500 characters).']
   return Object.keys(errors).length > 0 ? { errors } : { values: { amount: body.amount, note } }

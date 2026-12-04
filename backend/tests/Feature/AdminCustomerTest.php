@@ -219,7 +219,7 @@ class AdminCustomerTest extends TestCase
         $csv = $this->asAdmin($this->admin, 'GET', "/api/admin/v1/customers/export.csv?group_id={$wholesale->id}")->assertOk()
             ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
         $this->assertStringContainsString('attachment; filename="customers-', $csv->headers->get('Content-Disposition'));
-        $lines = array_values(array_filter(explode("\n", $csv->getContent())));
+        $lines = array_values(array_filter(explode("\n", $csv->streamedContent()))); // phase 28: streamed
         $this->assertSame('id,first_name,last_name,email,phone,group,status,email_verified,orders_count,lifetime_spent,last_login_at,created_at', $lines[0]);
         $this->assertCount(2, $lines);
         $this->assertStringContainsString('"\'=HYPERLINK(""x"")"', $lines[1]);

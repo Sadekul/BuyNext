@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\BangladeshAddresses;
@@ -423,13 +424,60 @@ class CourierBookingTest extends TestCase
             ['At the Sorting HUB', 'in_transit'], ['In Transit', 'in_transit'], ['Received at Last Mile HUB', 'in_transit'],
             ['Assigned for Delivery', 'out_for_delivery'], ['Delivered', 'delivered'], ['Partial Delivery', 'partly_delivered'], ['On Hold', 'on_hold'],
             ['Delivery Failed', 'on_hold'], ['Pickup Failed', 'on_hold'], ['Return', 'returned'], ['Returned', 'returned'], ['Paid Return', 'returned'],
-            ['Exchange', 'returned'], ['Pickup Cancelled', 'cancelled'], ['cancelled', 'cancelled'], ['Something New', 'in_transit']];
+            ['Exchange', 'returned'], ['Pickup Cancelled', 'cancelled'], ['cancelled', 'cancelled'],
+            // Phase 28 (R21): "exchanged" is a return; events that aren't a delivery status, and unknown statuses
+            // (was "in_transit"), keep the parcel's status (null).
+            ['Exchanged', 'returned'], ['exchanged', 'returned'], ['Paid', null], ['paid', null], ['created', null], ['Updated', null], ['order.paid', null],
+            ['Something New', null]];
     }
 
     #[DataProvider('pathaoStatuses')]
-    public function test_pathao_status_mapping(string $raw, string $ours): void
+    public function test_pathao_status_mapping(string $raw, ?string $ours): void
     {
         $this->assertSame($ours, app(PathaoGateway::class)->normalise($raw));
+    }
+
+    /** Phase 28 (R21): Pathao events that aren't where the parcel is never move it; unknown ones are logged, not guessed. */
+    public function test_pathao_events_that_are_not_a_delivery_status_keep_the_parcel_status(): void
+    {
+        Log::spy();
+        $order = $this->codOrder();
+        $this->book($order, ['courier' => 'pathao', 'pathao' => ['city_id' => 1, 'zone_id' => 10]])->assertCreated();
+        $shipment = Shipment::where('carrier', 'pathao')->sole();
+        $status = fn () => $shipment->fresh()->delivery_status;
+        $this->assertSame('booked', $status());
+        $events = $shipment->events()->count();
+
+        foreach ([['event' => 'order.created'], ['event' => 'order.updated'], ['event' => 'order.updated', 'order_status' => 'Delivered'],
+            ['event' => 'order.paid'], ['event' => 'order.paid', 'order_status' => 'Paid'], ['order_status' => 'Paid']] as $payload) {
+            $this->pathaoHook(['consignment_id' => 'DL1PT', 'merchant_order_id' => $order->number, ...$payload])->assertStatus(202);
+            $this->assertSame('booked', $status(), json_encode($payload));
+        }
+        $this->assertSame($events, $shipment->events()->count(), 'nothing new for the timeline');
+        $this->assertSame('shipped', $order->fresh()->status);
+
+        // An unknown status: kept, and logged for staff to look at.
+        $this->pathaoHook(['consignment_id' => 'DL1PT', 'event' => 'order.something-new'])->assertStatus(202);
+        $this->pathaoHook(['consignment_id' => 'DL1PT', 'event' => 'order.in-transit', 'order_status' => 'Lost In Space'])->assertStatus(202);
+        $this->assertSame('booked', $status());
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => str_contains($message, 'does not know')
+            && ($context['status'] ?? null) === 'something-new')->once();
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => str_contains($message, 'does not know')
+            && ($context['status'] ?? null) === 'Lost In Space')->once();
+
+        // Partly delivered, then Pathao pays the merchant: still partly delivered (was moved back to "in transit").
+        $this->pathaoHook(['consignment_id' => 'DL1PT', 'event' => 'order.partial-delivery', 'collected_amount' => 500])->assertStatus(202);
+        $this->assertSame('partly_delivered', $status());
+        $this->pathaoHook(['consignment_id' => 'DL1PT', 'event' => 'order.paid', 'order_status' => 'Paid'])->assertStatus(202);
+        $this->assertSame('partly_delivered', $status());
+        $this->pathaoStatus = 'Paid';
+        $this->admin('POST', "/api/admin/v1/shipments/{$shipment->number}/sync")->assertOk()->assertJsonPath('data.delivery_status', 'partly_delivered');
+        $this->pathaoStatus = 'Something New';
+        $this->admin('POST', "/api/admin/v1/shipments/{$shipment->number}/sync")->assertOk()->assertJsonPath('data.delivery_status', 'partly_delivered');
+
+        // "exchanged" is a return.
+        $this->pathaoHook(['consignment_id' => 'DL1PT', 'event' => 'order.exchanged'])->assertStatus(202);
+        $this->assertSame('returned', $status());
     }
 
     public function test_webhook_secrets(): void

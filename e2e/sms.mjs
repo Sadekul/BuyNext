@@ -47,6 +47,7 @@ import {
   sidewaysOverflow,
   visible,
   watchErrors,
+  watchPlaceOrder,
 } from "./lib.mjs";
 
 const report = reporter(
@@ -292,6 +293,7 @@ async function checkoutBangladesh(page, key, { add = true } = {}) {
   await settled(page);
   const button = page.getByRole("button", { name: /^Place order · / });
   await button.waitFor({ timeout: 20000 });
+  const watch = watchPlaceOrder(page);
   await button.click();
   await page
     .waitForURL(/\/order-confirmation\/BN-/, { timeout: 45000 })
@@ -301,9 +303,10 @@ async function checkoutBangladesh(page, key, { add = true } = {}) {
         .allInnerTexts()
         .catch(() => []);
       throw new Error(
-        `the order wasn't placed (shown: ${JSON.stringify(shown.filter(Boolean)).slice(0, 300)}): ${error.message.split("\n")[0]}`,
+        `the order wasn't placed (${watch.describe()}; shown: ${JSON.stringify(shown.filter(Boolean)).slice(0, 300)}): ${error.message.split("\n")[0]}`,
       );
-    });
+    })
+    .finally(() => watch.stop());
   const number = new URL(page.url()).pathname.split("/").pop();
   made.orders[key] = number;
   return number;

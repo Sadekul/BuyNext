@@ -13,8 +13,11 @@ import { DEFAULT_STORE_CURRENCY } from '../utils/displayCurrency'
  */
 export const DEFAULT_STORE_SETTINGS = {
   storeName: SITE.name,
-  supportEmail: SITE.supportEmail,
-  supportPhone: SITE.supportPhone,
+  // Phase 28 (R25): the demo's placeholder contact details only in the demo. With BuyNest's API,
+  // none until the store's own arrive (or if they can't be loaded): a made-up US phone number
+  // is never shown to shoppers (footer, printed invoice).
+  supportEmail: REAL_SHOP ? null : SITE.supportEmail,
+  supportPhone: REAL_SHOP ? null : SITE.supportPhone,
   // Phase 17: no postal address in the demo (the footer leaves the line out).
   storeAddress: null,
   shippingMethods: SHIPPING_METHODS,

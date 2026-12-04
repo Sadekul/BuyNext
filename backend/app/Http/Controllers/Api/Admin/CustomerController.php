@@ -14,6 +14,7 @@ use App\Services\Audit;
 use App\Services\CustomerAccounts;
 use App\Services\OneTimeCodes;
 use App\Services\Pricing;
+use App\Services\Reports;
 use App\Services\RewardPoints;
 use App\Services\TokenPairs;
 use App\Support\Csv;
@@ -25,9 +26,11 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Customers, as shop staff manage them (Magento's Customers → All customers):
@@ -37,6 +40,9 @@ use Illuminate\Validation\ValidationException;
  */
 class CustomerController extends Controller
 {
+    /** Phase 28: customers read at a time by the CSV export. */
+    private const EXPORT_CHUNK = 500;
+
     public function __construct(private Audit $audit, private TokenPairs $tokens, private OneTimeCodes $codes) {}
 
     /**
@@ -56,21 +62,29 @@ class CustomerController extends Controller
         return AdminCustomerResource::collection($customers);
     }
 
-    /** GET /api/admin/v1/customers/export.csv - the list's filters, every matching customer. */
-    public function export(Request $request): Response
+    /**
+     * GET /api/admin/v1/customers/export.csv - the list's filters, every matching customer, newest first.
+     * Phase 28 (R22): streamed, reading the customers (and their lifetime spent) 500 at a time.
+     */
+    public function export(Request $request): StreamedResponse
     {
         $data = $this->filters($request);
-        $customers = $this->filtered($data)->with('group')->withCount('orders')->latest('id')->get();
-        $spent = $this->lifetimeSpentCents($customers->pluck('id')->all());
+        $rows = $this->filtered($data)->with('group')->withCount('orders')->lazyByIdDesc(self::EXPORT_CHUNK)
+            ->chunk(self::EXPORT_CHUNK)
+            ->flatMap(function (LazyCollection $customers) {
+                $spent = $this->lifetimeSpentCents($customers->pluck('id')->all());
 
-        return Csv::download('customers-'.now()->format('Y-m-d').'.csv',
+                return $customers->map(fn (Customer $c) => [
+                    $c->id, $c->first_name, $c->last_name, $c->email, $c->phone, $c->group?->name,
+                    ! $c->is_active ? 'blocked' : ($c->email_verified_at ? 'active' : 'unverified'),
+                    $c->email_verified_at ? 'yes' : 'no', $c->orders_count, Pricing::format($spent[$c->id] ?? 0),
+                    $c->last_login_at?->toIso8601ZuluString(), $c->created_at?->toIso8601ZuluString(),
+                ])->all();
+            });
+
+        return Csv::stream('customers-'.now()->format('Y-m-d').'.csv',
             ['id', 'first_name', 'last_name', 'email', 'phone', 'group', 'status', 'email_verified', 'orders_count', 'lifetime_spent', 'last_login_at', 'created_at'],
-            $customers->map(fn (Customer $c) => [
-                $c->id, $c->first_name, $c->last_name, $c->email, $c->phone, $c->group?->name,
-                ! $c->is_active ? 'blocked' : ($c->email_verified_at ? 'active' : 'unverified'),
-                $c->email_verified_at ? 'yes' : 'no', $c->orders_count, Pricing::format($spent[$c->id] ?? 0),
-                $c->last_login_at?->toIso8601ZuluString(), $c->created_at?->toIso8601ZuluString(),
-            ]));
+            $rows);
     }
 
     /** GET /api/admin/v1/customers/{id} - the full profile. */
@@ -292,8 +306,9 @@ class CustomerController extends Controller
             ->when(isset($data['verified']), fn ($query) => filter_var($data['verified'], FILTER_VALIDATE_BOOLEAN)
                 ? $query->whereNotNull('email_verified_at') : $query->whereNull('email_verified_at'))
             ->when($data['group_id'] ?? null, fn ($query, $groupId) => $query->where('group_id', $groupId))
-            ->when($data['created_from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', $from.' 00:00:00'))
-            ->when($data['created_to'] ?? null, fn ($query, $to) => $query->where('created_at', '<=', $to.' 23:59:59'));
+            // Phase 28 (R17): the store time zone's days, as the list shows the dates.
+            ->when($data['created_from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', app(Reports::class)->dayBounds($from)[0]))
+            ->when($data['created_to'] ?? null, fn ($query, $to) => $query->where('created_at', '<=', app(Reports::class)->dayBounds($to)[1]));
     }
 
     /** POST (all required but group_id) or PATCH (only what's sent). */

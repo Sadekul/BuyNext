@@ -18,16 +18,19 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /** Orders, as shop staff manage them: list, detail, and moving them along (deliver, cancel, notes; ship and mark paid as shortcuts). */
 class OrderController extends Controller
 {
+    /** Phase 28: orders read at a time by the CSV export. */
+    private const EXPORT_CHUNK = 500;
+
     /** GET /api/admin/v1/orders?search&status&payment_status&source&customer_id&delivery_status&page&per_page - newest first. */
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -42,12 +45,15 @@ class OrderController extends Controller
         return AdminOrderResource::collection($orders);
     }
 
-    /** GET /api/admin/v1/orders/export.csv - the grid's filters, every matching order. */
-    public function export(Request $request): Response
+    /**
+     * GET /api/admin/v1/orders/export.csv - the grid's filters, every matching order, newest first.
+     * Phase 28 (R22): streamed, reading the orders 500 at a time, so a big store's export fits in memory.
+     */
+    public function export(Request $request): StreamedResponse
     {
-        $orders = $this->filtered($this->filters($request))->with(['items', 'customer', 'invoices', 'creditMemos'])->latest('id')->get();
+        $orders = $this->filtered($this->filters($request))->with(['items', 'customer', 'invoices', 'creditMemos'])->lazyByIdDesc(self::EXPORT_CHUNK);
 
-        return Csv::download('orders-'.now()->format('Y-m-d').'.csv', [
+        return Csv::stream('orders-'.now()->format('Y-m-d').'.csv', [
             'number', 'placed_at', 'status', 'payment_status', 'source', 'customer_name', 'email', 'phone', 'customer_group', 'items',
             'subtotal', 'discount', 'shipping', 'tax', 'total', 'paid', 'refunded', 'payment_method', 'shipping_method', 'coupon_code',
             'ship_to_city', 'ship_to_country', 'currency', // phase 12: the currency of the money columns

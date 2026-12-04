@@ -15,11 +15,20 @@ export function json(body, status = 200, cookies = []) {
   return new Response(JSON.stringify(body), { status, headers })
 }
 
+/** A cookie value, decoded; one that can't be decoded ("50%") is kept as it came (phase 28, R23: never throws). */
+function cookieValue(raw) {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 export function readCookies(request) {
   const cookies = {}
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
     const index = part.indexOf('=')
-    if (index > 0) cookies[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim())
+    if (index > 0) cookies[part.slice(0, index).trim()] = cookieValue(part.slice(index + 1).trim())
   }
   return cookies
 }
@@ -57,12 +66,25 @@ async function callJson(url, { method = 'GET', token, body, headers = {}, reques
 export const upstream = (path, options = {}) => callJson(`${UPSTREAM}${path}`, options)
 
 /**
- * The visitor's IP address, from the header the host sets (Netlify, Vercel,
- * or the dev server in vite.config.js, which replaces any value the browser sent).
+ * The visitor's IP address, from the header that the host this service runs on
+ * sets itself (phase 28, R12). Only that host's header counts: a header named
+ * for another host is just text the browser sent, and could be faked to dodge
+ * the per-visitor limits (gift card code guessing, sign-in tries).
+ *   Vercel  (VERCEL set):  x-real-ip, else the first x-forwarded-for entry (Vercel writes both)
+ *   Netlify (NETLIFY set, or the Netlify runtime's global): x-nf-client-connection-ip
+ *   anywhere else: x-real-ip, which the dev and preview servers (vite.config.js) fill from the
+ *                  connection after removing every address header the browser sent
  */
+const onVercel = () => Boolean(process.env.VERCEL)
+const onNetlify = () => Boolean(process.env.NETLIFY) || typeof globalThis.Netlify === 'object'
+const firstAddress = (value) => value?.split(',')[0].trim() || null
+
 export function clientIp(request) {
-  const forwarded = request?.headers.get('x-nf-client-connection-ip') ?? request?.headers.get('x-real-ip') ?? request?.headers.get('x-forwarded-for')
-  return forwarded?.split(',')[0].trim() || null
+  const headers = request?.headers
+  if (!headers) return null
+  if (onVercel()) return firstAddress(headers.get('x-real-ip')) ?? firstAddress(headers.get('x-forwarded-for'))
+  if (onNetlify()) return firstAddress(headers.get('x-nf-client-connection-ip'))
+  return firstAddress(headers.get('x-real-ip'))
 }
 
 /**

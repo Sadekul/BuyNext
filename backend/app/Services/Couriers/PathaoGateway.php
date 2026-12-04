@@ -45,7 +45,10 @@ class PathaoGateway implements CourierGateway
 
     public const ITEM_TYPES = ['parcel' => 2, 'document' => 1];
 
-    /** Pathao's statuses (slug, or its text made into one) → ours (anything else: in_transit). */
+    /**
+     * Pathao's statuses (slug, or its text made into one) → ours. Phase 28 (R21): anything else
+     * keeps the parcel's current status (an unknown one is logged), never "in transit".
+     */
     public const STATUS_MAP = [
         'pending' => 'booked',
         'pickup_requested' => 'booked',
@@ -65,9 +68,17 @@ class PathaoGateway implements CourierGateway
         'returned' => 'returned',
         'paid_return' => 'returned',
         'exchange' => 'returned',
+        'exchanged' => 'returned',
         'pickup_cancelled' => 'cancelled',
         'cancelled' => 'cancelled',
     ];
+
+    /**
+     * Phase 28 (R21): events and statuses that aren't where the parcel is (the
+     * parcel was created or edited, Pathao paid the merchant): the parcel keeps
+     * its status. "paid" after a partial delivery must not undo it.
+     */
+    public const NOT_DELIVERY_STATUSES = ['created', 'updated', 'paid', 'order_created', 'order_updated', 'order_paid'];
 
     private const LOCATIONS_TTL = 86400;
 
@@ -178,6 +189,9 @@ class PathaoGateway implements CourierGateway
             throw new CourierException(__(':courier did not give the parcel\'s status: :reason', ['courier' => 'Pathao', 'reason' => rtrim(self::reason($answer), '.')]));
         }
         $status = $this->normalise($raw);
+        if ($status === null) {
+            return self::keepStatus(is_numeric($data['delivery_fee'] ?? null) ? Pricing::toCents((string) $data['delivery_fee']) : null);
+        }
 
         return new StatusResult(mb_substr($raw, 0, 60), $status,
             in_array($status, ['delivered', 'partly_delivered'], true) && is_numeric($data['collected_amount'] ?? null) ? Pricing::toCents((string) $data['collected_amount']) : null,
@@ -189,11 +203,32 @@ class PathaoGateway implements CourierGateway
         return null;
     }
 
-    public function normalise(string $raw): string
+    public function normalise(string $raw): ?string
     {
-        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower(trim($raw))), '_');
+        $slug = self::slug($raw);
+        if (in_array($slug, self::NOT_DELIVERY_STATUSES, true)) {
+            return null;
+        }
+        if (! isset(self::STATUS_MAP[$slug])) {
+            // Phase 28 (R21): never guess. Staff see the parcel unchanged; the log says what Pathao sent.
+            Log::warning('Pathao sent a status BuyNest does not know: the parcel keeps its status.', ['status' => mb_substr($raw, 0, 60)]);
 
-        return self::STATUS_MAP[$slug] ?? 'in_transit';
+            return null;
+        }
+
+        return self::STATUS_MAP[$slug];
+    }
+
+    /** "Partial Delivery" / "partial-delivery" → "partial_delivery". */
+    private static function slug(string $raw): string
+    {
+        return trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower(trim($raw))), '_');
+    }
+
+    /** Phase 28 (R21): an update that isn't a delivery status: the shipment keeps its status (Couriers::apply()). */
+    private static function keepStatus(?int $feeCents = null): StatusResult
+    {
+        return new StatusResult(null, 'in_transit', feeCents: $feeCents);
     }
 
     public function webhookConfigured(): bool
@@ -221,18 +256,28 @@ class PathaoGateway implements CourierGateway
         if ($event === 'webhook_integration' || ! is_scalar($consignment) || (string) $consignment === '') {
             return null;
         }
+        $name = (string) preg_replace('/^order\./', '', $event);
+        $fee = is_numeric($payload['delivery_fee'] ?? null) ? max(0, Pricing::toCents((string) $payload['delivery_fee'])) : null;
+        // Phase 28 (R21): "order.created", "order.updated", "order.paid" aren't where the parcel is,
+        // whatever order_status they carry: the parcel keeps its status.
+        if ($name !== '' && in_array(self::slug($name), self::NOT_DELIVERY_STATUSES, true)) {
+            return [(string) $consignment, self::keepStatus($fee)];
+        }
         // The status text, else the event name ("order.delivered" → "delivered").
         $raw = is_string($payload['order_status'] ?? null) && trim($payload['order_status']) !== ''
-            ? trim($payload['order_status']) : preg_replace('/^order\./', '', $event);
-        if ($raw === '' || $raw === null) {
+            ? trim($payload['order_status']) : $name;
+        if ($raw === '') {
             return null;
         }
         $status = $this->normalise($raw);
+        if ($status === null) {
+            return [(string) $consignment, self::keepStatus($fee)];
+        }
 
         return [(string) $consignment, new StatusResult(mb_substr($raw, 0, 60), $status,
             in_array($status, ['delivered', 'partly_delivered'], true) && is_numeric($payload['collected_amount'] ?? null)
                 ? max(0, Pricing::toCents((string) $payload['collected_amount'])) : null,
-            is_numeric($payload['delivery_fee'] ?? null) ? max(0, Pricing::toCents((string) $payload['delivery_fee'])) : null)];
+            $fee)];
     }
 
     /** A location list (data.data), keeping only rows that have $idKey. */

@@ -150,10 +150,12 @@ export function useSavedCartSync({ status, userId, itemCount, dispatch, authoriz
   // Emptied without the cart page (the drawer's remove button, for example):
   // the server only saves a cart when it prices one, so tell it the cart is
   // now empty. Otherwise the old lines would come back at the next sign-in.
+  // Phase 28 (R9, R10): no delivery method is sent (the store's default), and the empty cart only
+  // counts as saved when the server priced it for the customer (`pricedFor`).
   const clearSaved = useEffectEvent(async (id) => {
     if (Object.keys(readBaseline(id)).length === 0) return
-    await authorizedRequest(() => validateCart({ items: [] }))
-    if (currentUserRef.current === id) writeSavedCartBaseline(id, {})
+    const priced = await authorizedRequest(() => validateCart({ items: [] }))
+    if (priced?.pricedFor === 'customer' && currentUserRef.current === id) writeSavedCartBaseline(id, {})
   })
   useEffect(() => {
     if (!REAL_SHOP || status !== 'authenticated' || !userId || itemCount !== 0) return
@@ -165,13 +167,15 @@ export function useSavedCartSync({ status, userId, itemCount, dispatch, authoriz
   }, [status, userId, itemCount])
 
   // Each time the server prices the cart for the signed-in customer, it saves
-  // it: what was sent becomes the new baseline.
+  // it: what was sent becomes the new baseline. Phase 28 (R10): only an answer
+  // the sign-in service marks `pricedFor: 'customer'` (a guest-priced cart
+  // saved nothing on the server).
   useEffect(() => {
     if (!REAL_SHOP || status !== 'authenticated' || !userId) return undefined
     return queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated' || event.action?.type !== 'success') return
       const [name, lines] = event.query.queryKey
-      if (name === 'cart-pricing') writeSavedCartBaseline(userId, quantitiesFromPricingKey(lines))
+      if (name === 'cart-pricing' && event.query.state.data?.pricedFor === 'customer') writeSavedCartBaseline(userId, quantitiesFromPricingKey(lines))
     })
   }, [queryClient, status, userId])
 }

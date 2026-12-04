@@ -40,7 +40,8 @@ async function withDetails(saved, request) {
   const base = { itemCount: Number.isInteger(saved?.item_count) ? saved.item_count : items.reduce((sum, item) => sum + item.quantity, 0), updatedAt: saved?.updated_at ?? null }
   if (items.length === 0) return { ok: true, status: 200, data: { ...base, items: [] } }
 
-  const priced = await laravel('/api/v1/cart/validate', { method: 'POST', request, body: { items, coupon_code: null, shipping_method: 'standard' } })
+  // Phase 28 (R9): no delivery method: the API uses the store's default (Standard may be switched off).
+  const priced = await laravel('/api/v1/cart/validate', { method: 'POST', request, body: { items, coupon_code: null } })
   if (priced.status !== 200) return { ok: false, status: priced.status === 422 ? 502 : priced.status, body: { message: serverMessage(request, 'savedCartFailed') } }
   const cart = fromCart(priced.data?.data)
   const lines = cart.lines

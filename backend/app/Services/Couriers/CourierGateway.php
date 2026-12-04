@@ -40,8 +40,12 @@ interface CourierGateway
     /** The merchant balance in cents, or null when the courier has no such call. */
     public function balanceCents(): ?int;
 
-    /** The courier's raw status → one of Shipment::DELIVERY_STATUSES. */
-    public function normalise(string $raw): string;
+    /**
+     * The courier's raw status → one of Shipment::DELIVERY_STATUSES, or null
+     * (phase 28) when it isn't a delivery status or isn't known: the parcel
+     * then keeps its current status.
+     */
+    public function normalise(string $raw): ?string;
 
     /** Is the webhook's shared secret set? (Without it the webhook answers 404.) */
     public function webhookConfigured(): bool;

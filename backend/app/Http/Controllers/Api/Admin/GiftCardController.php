@@ -12,10 +12,10 @@ use App\Models\OrderItem;
 use App\Services\Audit;
 use App\Services\GiftCards;
 use App\Services\Pricing;
+use App\Services\Reports;
 use App\Support\Currency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -83,7 +83,8 @@ class GiftCardController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:100000'],
+            // Phase 28 (R27): up to 1,000,000 (the product price cap), so taka amounts fit.
+            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:'.GiftCards::MAX_AMOUNT],
             'recipient_email' => ['nullable', 'string', 'email', 'max:190'],
             'recipient_name' => ['nullable', 'string', 'max:120'],
             'message' => ['nullable', 'string', 'max:500'],
@@ -122,7 +123,7 @@ class GiftCardController extends Controller
             return $this->notFound();
         }
         $data = $request->validate([
-            'amount' => ['required', 'regex:/^-?\d{1,6}(\.\d{1,2})?$/'],
+            'amount' => ['required', 'regex:/^-?\d{1,7}(\.\d{1,2})?$/'],
             'note' => ['required', 'string', 'min:3', 'max:500'],
         ], [
             'amount.regex' => 'Enter the change as an amount, for example 10.00 or -10.00.',
@@ -131,6 +132,10 @@ class GiftCardController extends Controller
         $cents = Pricing::toCents((string) $data['amount']);
         if ($cents === 0) {
             throw ValidationException::withMessages(['amount' => 'Enter an amount other than 0.00.']);
+        }
+        // Phase 28 (R27): at most 1,000,000 up or down (was 999,999.99 by the pattern alone).
+        if (abs($cents) > GiftCards::MAX_AMOUNT * 100) {
+            throw ValidationException::withMessages(['amount' => 'The change can be at most 1,000,000 up or down.']);
         }
         $this->giftCards->adjust($card, $cents, trim($data['note']), $request->user());
 
@@ -178,8 +183,11 @@ class GiftCardController extends Controller
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
-        $to = isset($data['to']) ? Carbon::parse($data['to'])->endOfDay() : now()->endOfDay();
-        $from = isset($data['from']) ? Carbon::parse($data['from'])->startOfDay() : $to->copy()->subDays(29)->startOfDay();
+        // Phase 28 (R17): the store time zone's days (as the other reports, phase 21).
+        $reports = app(Reports::class);
+        $toDay = isset($data['to']) ? $reports->day($data['to']) : $reports->today();
+        $fromDay = isset($data['from']) ? $reports->day($data['from']) : $toDay->subDays(29);
+        [$from, $to] = $reports->bounds($fromDay, $toDay);
 
         // Sold: gift card lines of orders invoiced (paid) in the period.
         $sold = OrderItem::whereNotNull('gift_card')
@@ -193,8 +201,8 @@ class GiftCardController extends Controller
         $active = GiftCard::where('status', 'active')->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
 
         return response()->json(['data' => [
-            'from' => $from->toDateString(),
-            'to' => $to->toDateString(),
+            'from' => $fromDay->toDateString(),
+            'to' => $toDay->toDateString(),
             'sold' => ['count' => (int) $sold->sum('quantity'), 'amount' => Pricing::format((int) $sold->sum(fn ($item) => Pricing::toCents($item->line_total)))],
             'issued_by_staff' => ['count' => (clone $issued)->count(), 'amount' => Pricing::format(Pricing::toCents((string) (clone $issued)->sum('initial_balance')))],
             'redeemed' => Pricing::format($redeemed),

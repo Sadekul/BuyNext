@@ -117,7 +117,8 @@ describe('saved cart: emptied without the cart page', () => {
     const fetchMock = mockFetch({
       'POST /api/auth/login': { body: NADIA },
       'GET /api/shop/me/cart': { body: { items: [line(1, 2)], itemCount: 2, updatedAt: null } },
-      'POST /api/shop/cart/validate': { body: { lines: [], problems: [], totals: {} } },
+      // Phase 28: the sign-in service says whom the cart was priced (and saved) for.
+      'POST /api/shop/cart/validate': { body: { lines: [], problems: [], totals: {}, pricedFor: 'customer' } },
     })
     const user = userEvent.setup()
     renderWithProviders(<CartView />)
@@ -126,7 +127,28 @@ describe('saved cart: emptied without the cart page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Empty cart' }))
     await waitFor(() => expect(sentBody(fetchMock, '/api/shop/cart/validate')?.items).toEqual([]), SLOW)
+    // Phase 28 (R9): no hard-coded delivery method (the store may have switched Standard off).
+    expect(sentBody(fetchMock, '/api/shop/cart/validate')).not.toHaveProperty('shippingMethod')
     await waitFor(() => expect(readStore(baselineKey)).toEqual({}), SLOW)
+  })
+
+  it('phase 28 (R10): an empty cart priced as a guest is not recorded as cleared on the server', async () => {
+    window.localStorage.setItem(accountCartKey, JSON.stringify({ items: [stored(1, 2)], couponCode: null }))
+    window.localStorage.setItem(baselineKey, JSON.stringify({ 1: 2 }))
+    const fetchMock = mockFetch({
+      'POST /api/auth/login': { body: NADIA },
+      'GET /api/shop/me/cart': { body: { items: [line(1, 2)], itemCount: 2, updatedAt: null } },
+      'POST /api/shop/cart/validate': { body: { lines: [], problems: [], totals: {}, pricedFor: 'guest' } },
+    })
+    const user = userEvent.setup()
+    renderWithProviders(<CartView />)
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(screen.getByTestId('cart')).toHaveTextContent('1x2'), SLOW)
+
+    await user.click(screen.getByRole('button', { name: 'Empty cart' }))
+    await waitFor(() => expect(sentBody(fetchMock, '/api/shop/cart/validate')?.items).toEqual([]), SLOW)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(readStore(baselineKey)).toEqual({ 1: 2 })
   })
 })
 

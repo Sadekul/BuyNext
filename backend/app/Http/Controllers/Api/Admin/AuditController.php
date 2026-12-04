@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AuditEntryResource;
 use App\Models\AuditLog;
+use App\Services\Reports;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -14,7 +15,7 @@ class AuditController extends Controller
     /**
      * ?admin_id&action&subject_type&subject_id&from&to&page&per_page
      * action: an exact action ("product.updated") or a whole area ("product").
-     * from / to: dates (YYYY-MM-DD, inclusive, UTC).
+     * from / to: dates (YYYY-MM-DD, inclusive, in the store time zone since phase 28).
      */
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -35,8 +36,9 @@ class AuditController extends Controller
                 : $q->where('action', 'like', addcslashes($action, '%_\\').'.%'))
             ->when($data['subject_type'] ?? null, fn ($q, $type) => $q->where('subject_type', $type))
             ->when($data['subject_id'] ?? null, fn ($q, $id) => $q->where('subject_id', $id))
-            ->when($data['from'] ?? null, fn ($q, $from) => $q->where('created_at', '>=', "{$from} 00:00:00"))
-            ->when($data['to'] ?? null, fn ($q, $to) => $q->where('created_at', '<=', "{$to} 23:59:59"))
+            // Phase 28 (R17): the store time zone's days.
+            ->when($data['from'] ?? null, fn ($q, $from) => $q->where('created_at', '>=', app(Reports::class)->dayBounds($from)[0]))
+            ->when($data['to'] ?? null, fn ($q, $to) => $q->where('created_at', '<=', app(Reports::class)->dayBounds($to)[1]))
             ->latest('id')
             ->paginate($data['per_page'] ?? 50)
             ->withQueryString();

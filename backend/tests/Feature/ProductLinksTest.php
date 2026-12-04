@@ -174,7 +174,7 @@ class ProductLinksTest extends TestCase
         ProductLink::create(['product_id' => $a->id, 'linked_product_id' => $b->id, 'type' => 'crosssell', 'position' => 0]);
 
         $this->app['auth']->forgetGuards();
-        $csv = $this->get('/api/admin/v1/products/export.csv', $this->admin)->assertOk()->getContent();
+        $csv = $this->get('/api/admin/v1/products/export.csv', $this->admin)->assertOk()->streamedContent(); // phase 28: streamed
         $lines = array_map(fn ($line) => str_getcsv($line, escape: ''), array_filter(explode("\n", trim($csv))));
         $header = $lines[0];
         $this->assertSame(['specifications', 'related_skus', 'upsell_skus', 'crosssell_skus'], array_slice($header, -9, 4)); // phase 13: 5 Bangla columns follow

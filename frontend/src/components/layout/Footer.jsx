@@ -27,8 +27,8 @@ function Footer() {
   const currentYear = new Date().getFullYear()
   // REAL_SHOP: the support details the admin set (store settings); the demo's otherwise.
   const { settings } = useStoreSettings()
-  const supportEmail = settings.supportEmail ?? SITE.supportEmail
-  const supportPhone = settings.supportPhone ?? SITE.supportPhone
+  // Phase 28 (R25): no placeholder for a detail the store hasn't set (the demo's come with its settings).
+  const { supportEmail, supportPhone } = settings
   const storeName = settings.storeName ?? SITE.name
 
   return (
@@ -64,14 +64,18 @@ function Footer() {
                 <span className="site-footer__address">{settings.storeAddress}</span>
               </li>
             )}
-            <li>
-              <LuMail aria-hidden="true" />
-              <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
-            </li>
-            <li>
-              <LuPhone aria-hidden="true" />
-              <a href={`tel:${supportPhone.replace(/[^\d+]/g, '')}`}>{supportPhone}</a>
-            </li>
+            {supportEmail && (
+              <li>
+                <LuMail aria-hidden="true" />
+                <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
+              </li>
+            )}
+            {supportPhone && (
+              <li>
+                <LuPhone aria-hidden="true" />
+                <a href={`tel:${supportPhone.replace(/[^\d+]/g, '')}`}>{supportPhone}</a>
+              </li>
+            )}
           </ul>
         </div>
       </div>

@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next'
 function CartPage() {
   const { t } = useTranslation('cart')
   const cart = useCart()
-  const { user } = useAuth()
+  const { user, status, isAuthenticated, authorizedRequest } = useAuth()
   // Re-check prices and stock once each time the cart page opens.
   const refresh = useProductRefresh({ hasItems: cart.items.length > 0, onProducts: cart.refreshProducts })
   // REAL_SHOP: the server prices the cart and decides whether the coupon applies
@@ -32,8 +32,13 @@ function CartPage() {
   const { settings } = useStoreSettings()
   const pricing = useQuery({
     // A cart of gift cards only (phase 10) has no delivery method.
-    ...cartPricingQuery({ items: cart.items, couponCode: cart.couponCode, shippingMethod: cart.totals.requiresShipping ? defaultShippingMethodId(settings) : null }),
-    enabled: REAL_SHOP && cart.items.length > 0,
+    // Phase 28 (R10): a signed-in customer's request renews an expired session (authorizedRequest);
+    // none while the session is still being checked (that check may be renewing it right now).
+    ...cartPricingQuery(
+      { items: cart.items, couponCode: cart.couponCode, shippingMethod: cart.totals.requiresShipping ? defaultShippingMethodId(settings) : null },
+      isAuthenticated ? authorizedRequest : undefined,
+    ),
+    enabled: REAL_SHOP && cart.items.length > 0 && status !== 'checking',
   })
   const totals = REAL_SHOP ? withServerPricing(cart.totals, pricing.data) : cart.totals
   const problems = REAL_SHOP ? (pricing.data?.problems ?? []) : []

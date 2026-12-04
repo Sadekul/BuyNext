@@ -115,7 +115,7 @@ class OrderGridTest extends TestCase
         $csv = $this->asAdmin($this->admin, 'GET', '/api/admin/v1/orders/export.csv?payment_status=unpaid&search=evil')->assertOk()
             ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
         $this->assertStringContainsString('attachment; filename="orders-', $csv->headers->get('Content-Disposition'));
-        $lines = array_values(array_filter(explode("\n", $csv->getContent())));
+        $lines = array_values(array_filter(explode("\n", $csv->streamedContent()))); // phase 28: streamed
         $this->assertSame('number,placed_at,status,payment_status,source,customer_name,email,phone,customer_group,items,subtotal,discount,shipping,tax,total,'
             .'paid,refunded,payment_method,shipping_method,coupon_code,ship_to_city,ship_to_country,currency', $lines[0]); // phase 12: currency
         $this->assertCount(2, $lines);

@@ -395,6 +395,19 @@ class Reports
         ];
     }
 
+    /**
+     * Phase 28 (R17): the first and last second (UTC, as the database compares them) of a YYYY-MM-DD
+     * day in the store time zone, for the admin lists' "from" / "to" date filters.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function dayBounds(string $date): array
+    {
+        $day = $this->day($date);
+
+        return $this->bounds($day, $day);
+    }
+
     /** Phase 21: the day (in the store time zone) of a time the database keeps in UTC. */
     public function localDate(DateTimeInterface|string $value): CarbonImmutable
     {

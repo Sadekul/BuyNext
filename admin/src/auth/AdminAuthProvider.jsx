@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { AdminAuthContext } from './adminAuthContext'
-import { api } from '../api/client'
+import { SESSION_ENDED_EVENT, api } from '../api/client'
 import { ADMIN_SIGNAL, checkAdminSession, endSession, finishTwoFactor, startSession } from './session'
 
 /*
@@ -39,6 +39,18 @@ function AdminAuthProvider({ children }) {
       window.removeEventListener('storage', handleStorage)
     }
   }, [])
+
+  // Phase 28 (R18): the session ended while a page was open (renewing it was refused, and the
+  // sign-in service deleted its cookies): signed out, so the layout opens the sign-in page with
+  // this page as the way back. Nothing from the old session stays in memory.
+  useEffect(() => {
+    function handleEnded() {
+      setSession((current) => (current.status === 'admin' || current.status === 'forbidden' ? { status: 'signedOut', user: null } : current))
+      queryClient.clear()
+    }
+    window.addEventListener(SESSION_ENDED_EVENT, handleEnded)
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, handleEnded)
+  }, [queryClient])
 
   /**
    * Signs in with an admin account. The server refuses customer accounts.

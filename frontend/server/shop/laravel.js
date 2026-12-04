@@ -498,6 +498,17 @@ function cartPlace(place) {
   return areaId ? { area_id: areaId, ...(districtId && { district_id: districtId }) } : {}
 }
 
+/**
+ * Phase 28 (R9): the delivery method to send: the one the shopper chose, null for a cart of
+ * gift cards only, or none at all (the API's own default), never a hard-coded "standard"
+ * (a store may switch Standard off, and the API then refuses it).
+ */
+export function shippingChoice(method) {
+  if (method === null) return { shipping_method: null }
+  const chosen = str(method)
+  return chosen ? { shipping_method: chosen } : {}
+}
+
 const answer = (result, okStatuses, map) => (okStatuses.includes(result.status) ? { ok: true, status: result.status, data: map(result.data) } : failed(result))
 
 export const laravelShop = {
@@ -505,6 +516,8 @@ export const laravelShop = {
    * { items: [{ productId, quantity }], couponCode, shippingMethod, email?, country? } → priced cart (with taxEstimated).
    * The customer's token (when signed in) or a guest's email lets the API
    * check per-customer coupon limits before checkout.
+   * Phase 28: every priced cart says whom it was priced for, `pricedFor: 'customer' | 'guest'`
+   * (the saved-cart bookkeeping only counts carts the server saved for the customer).
    */
   async validateCart(body, token, request) {
     const email = str(body.email)?.trim().slice(0, 254)
@@ -516,8 +529,9 @@ export const laravelShop = {
     const payload = {
       items: toItems(body.items),
       coupon_code: str(body.couponCode) || null,
-      // null: a cart of gift cards only (no delivery).
-      shipping_method: body.shippingMethod === null ? null : (str(body.shippingMethod) ?? 'standard'),
+      // null: a cart of gift cards only (no delivery). Phase 28 (R9): no method chosen → none sent,
+      // and the API picks the store's default (Standard if it's on, else the first enabled method).
+      ...shippingChoice(body.shippingMethod),
       ...(email && { email }),
       ...(country && { country }),
       ...(giftCardCode && { gift_card_code: giftCardCode }),
@@ -528,14 +542,12 @@ export const laravelShop = {
       ...(country && isBangladesh(country) && cartPlace(body.place)),
       ...(paymentMethod && { payment_method: paymentMethod }),
     }
-    let result = await laravel('/api/v1/cart/validate', { method: 'POST', token, request, body: payload })
-    // An expired session shouldn't stop the cart from being priced: ask again as a guest (without points).
-    if (result.status === 401 && token) {
-      const guestPayload = { ...payload }
-      delete guestPayload.reward_points
-      result = await laravel('/api/v1/cart/validate', { method: 'POST', request, body: guestPayload })
-    }
-    return answer(result, [200], (data) => fromCart(data.data))
+    const result = await laravel('/api/v1/cart/validate', { method: 'POST', token, request, body: payload })
+    // Phase 28 (R10): a customer's expired session is answered with the API's 401, never with guest
+    // prices (they'd drop the group discount and points, then checkout would say "prices changed"):
+    // the browser renews the session and asks again (authorizedRequest). Only a real guest (no
+    // session cookie) is priced as a guest.
+    return answer(result, [200], (data) => ({ ...fromCart(data.data), pricedFor: token ? 'customer' : 'guest' }))
   },
 
   /** Places an order as a guest, or as the customer whose token is given. Prices never come from the browser. */

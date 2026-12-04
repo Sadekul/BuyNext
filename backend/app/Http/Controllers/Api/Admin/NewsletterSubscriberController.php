@@ -12,9 +12,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** Phase 7: Marketing → Newsletter subscribers (list, CSV export, unsubscribe). */
 class NewsletterSubscriberController extends Controller
@@ -34,17 +34,17 @@ class NewsletterSubscriberController extends Controller
             ->mapWithKeys(fn ($status) => [$status => (int) ($counts[$status] ?? 0)])]]);
     }
 
-    /** GET /api/admin/v1/newsletter/subscribers/export.csv (same filters) */
-    public function export(Request $request): Response
+    /** GET /api/admin/v1/newsletter/subscribers/export.csv (same filters), newest first. Phase 28 (R22): streamed, 500 rows at a time. */
+    public function export(Request $request): StreamedResponse
     {
-        $rows = $this->query($this->filters($request))->with('customer')->latest('id')->get()
+        $rows = $this->query($this->filters($request))->with('customer')->lazyByIdDesc(500)
             ->map(fn (NewsletterSubscriber $s) => [
                 $s->email, $s->status, $s->source, $s->customer_id,
                 $s->customer ? trim("{$s->customer->first_name} {$s->customer->last_name}") : '',
                 $s->confirmed_at?->toIso8601ZuluString(), $s->unsubscribed_at?->toIso8601ZuluString(), $s->created_at?->toIso8601ZuluString(),
             ]);
 
-        return Csv::download('newsletter-subscribers-'.now()->toDateString().'.csv',
+        return Csv::stream('newsletter-subscribers-'.now()->toDateString().'.csv',
             ['email', 'status', 'source', 'customer_id', 'customer_name', 'confirmed_at', 'unsubscribed_at', 'created_at'], $rows);
     }
 

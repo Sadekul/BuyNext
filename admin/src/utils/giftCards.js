@@ -23,7 +23,8 @@ export const signedMoney = (amount, currency) => (amount < 0 ? `−${formatMoney
 
 const hasCents = (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-export const MAX_GIFT_CARD = 10_000
+// Phase 28 (R27): the product price cap, so taka cards fit (৳15,000; adjustments of ±1,000,000).
+export const MAX_GIFT_CARD = 1_000_000
 
 /** The create form's problems by field ({} when it can be sent). */
 export function giftCardErrors(values, { sendEmail }) {

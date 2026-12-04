@@ -235,7 +235,7 @@ export const quoteOrder = (body, { signal } = {}) => api.post('/api/admin/orders
 export const createOrder = (body) => api.post('/api/admin/orders', body)
 /** { numbers, action: invoice | ship | cancel, carrier?, notifyCustomer } → { done: [numbers], skipped: [{ number, reason }] }. */
 export const bulkOrders = (numbers, action, extra = {}) => api.post('/api/admin/orders/bulk', { numbers, action, ...extra })
-/** orders.view: the CSV download's address, with the grid's filters. */
+/** orders.view: the CSV download's address, with the grid's filters (phase 28: + delivery, the latest parcel's status). */
 export function ordersCsvUrl(filters = {}) {
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value))
   return `/api/admin/orders/export.csv${query.size > 0 ? `?${query}` : ''}`

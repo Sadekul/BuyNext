@@ -33,6 +33,9 @@ use Throwable;
  */
 class GiftCards
 {
+    /** Phase 28 (R27): the largest gift card amount (a product's amounts, issuing, adjusting), the product price cap. */
+    public const MAX_AMOUNT = 1000000;
+
     public const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
     public const LENGTH = 16;
@@ -243,7 +246,8 @@ class GiftCards
             $card = GiftCard::whereKey($card->id)->lockForUpdate()->firstOrFail();
             $before = $card->balance;
             if (Pricing::toCents($card->balance) + $cents < 0) {
-                throw ValidationException::withMessages(['amount' => 'The balance can\'t go below $0.00 (it is $'.$card->balance.').']);
+                throw ValidationException::withMessages(['amount' => 'The balance can\'t go below '.Currency::format(0, $card->currency)
+                    .' (it is '.Currency::format($card->balance, $card->currency).').']);
             }
             $this->change($card, $cents, $note, admin: $admin);
             $this->audit->record('gift_card.adjusted', "Gift card ••••{$card->last4}: balance ".Currency::format($before, $card->currency).' → '.Currency::format($card->balance, $card->currency).'.', 'gift_card', $card->id,

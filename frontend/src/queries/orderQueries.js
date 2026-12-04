@@ -72,10 +72,15 @@ export const cartPricingKey = ({ items, couponCode, shippingMethod, email, count
   ...(paymentMethod ? [`pay:${paymentMethod}`] : []),
 ]
 
-export const cartPricingQuery = (input) =>
+/**
+ * Phase 28 (R10): `authorizedRequest` (useAuth) for a signed-in customer: an expired access token
+ * (an hour with the tab open) is renewed and the cart priced again for the customer, instead of
+ * as a guest (no group discount, no points, then "prices changed" at checkout). Guests: none.
+ */
+export const cartPricingQuery = (input, authorizedRequest) =>
   queryOptions({
     queryKey: cartPricingKey(input),
-    queryFn: ({ signal }) => validateCart(input, { signal }),
+    queryFn: ({ signal }) => (authorizedRequest ? authorizedRequest(() => validateCart(input, { signal })) : validateCart(input, { signal })),
     placeholderData: keepPreviousData, // keep the last total on screen while the next one loads
     staleTime: 30_000,
   })

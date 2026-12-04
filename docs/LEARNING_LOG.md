@@ -453,3 +453,14 @@
 - Databases can deadlock when two requests touch the same rows at once; the right answer is a short, limited retry of just that write (never inside an open transaction, never for other errors)
 - "Once per customer" has to recognise the customer however they show up: signed in, or as a guest with the same email
 
+## Phase 28: the remaining review bugs (2026-11-30)
+
+- A limit that fits one currency can block another: 10,000 was plenty in dollars and too little in taka. Keep one named limit (`GiftCards::MAX_AMOUNT`) instead of the same number typed in eight places
+- "Today" depends on where the shop is: date filters must cut days in the store's time zone, or a parcel booked at 3 a.m. in Dhaka shows on one day and is filtered under the other
+- When an outside service sends something you don't recognise, keep what you know rather than guess: an unknown Pathao status now leaves the parcel as it was and logs a warning
+- Stream big downloads: building a 3,000-order CSV in memory used 33 MB, streaming it in batches 6 MB, and it stays flat as the shop grows
+- Don't quietly do something different when a sign-in runs out: pricing a signed-in customer as a guest hid their discount; renewing the session (or saying so) is honest
+- Trust only the headers your own host sets: a header another host would set can be typed by anyone
+- Every visitor input can be malformed, cookies too: decode carefully and never let one bad value break every page
+- A browser check that "skips" proves nothing: when the data it needs is missing, the check should make its own (and delete it afterwards)
+

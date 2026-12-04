@@ -190,8 +190,8 @@ const LIVE_NAV = [
   // `end`: Settings → Shipping → Table rates (phase 10) has its own entry.
   { to: '/settings', label: 'Settings', icon: LuSettings, end: true, permission: 'settings.view' },
   { to: '/settings/shipping-rates', label: 'Shipping table rates', icon: LuTable2, permission: 'settings.edit' },
-  // Phase 14 §3.
-  { to: '/settings/delivery-zones', label: 'Delivery zones', icon: LuMapPinned, permission: 'settings.edit' },
+  // Phase 14 §3. Phase 28 (R19): read with settings.view, like its route (the page has a read-only mode).
+  { to: '/settings/delivery-zones', label: 'Delivery zones', icon: LuMapPinned, permission: 'settings.view' },
   // Phase 18 §2: Steadfast and Pathao (read with settings.view).
   { to: '/settings/couriers', label: 'Couriers', icon: LuPackageSearch, permission: 'settings.view' },
   // Phase 20 §2: SMS notifications for orders (read with settings.view).

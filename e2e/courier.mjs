@@ -745,7 +745,8 @@ async function runChecks(couriersAtStart) {
     const city = places.getByLabel('City', { exact: true })
     const zone = places.getByLabel('Zone', { exact: true })
     const area = places.getByLabel('Area (optional)')
-    await admin.waitForFunction(() => [...document.querySelectorAll('.pathao-places select')].some((select) => select.options.length > 2), null, { timeout: 15000 }).catch(() => {})
+    // City, Zone and Area load at the same time, in any order: wait for both lists before checking them.
+    await city.locator('option', { hasText: 'Chattogram' }).first().waitFor({ state: 'attached' })
     await zone.locator('option', { hasText: 'Gulshan' }).first().waitFor({ state: 'attached' })
     log((await city.inputValue()) === '1' && (await zone.inputValue()) === '101', `City and Zone are pre-matched from the address: ${await city.locator('option:checked').innerText()} / ${await zone.locator('option:checked').innerText()}`)
     log((await city.locator('option').allInnerTexts()).some((text) => text.trim() === 'Chattogram'), "the City list comes from Pathao (the stand-in's Chattogram is there)")

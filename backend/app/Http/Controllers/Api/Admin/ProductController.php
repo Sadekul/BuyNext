@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductLink;
 use App\Services\Audit;
+use App\Services\GiftCards;
 use App\Services\Pricing;
 use App\Services\ProductLinks;
 use App\Support\TranslationInput;
@@ -217,9 +218,10 @@ class ProductController extends Controller
             'weight' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'type' => ['sometimes', Rule::in(Product::TYPES)],
             'gift_card_amounts' => ['nullable', 'array', 'max:10'],
-            'gift_card_amounts.*' => ['numeric', 'decimal:0,2', 'min:1', 'max:10000', 'distinct'],
-            'gift_card_min_amount' => ['nullable', 'numeric', 'decimal:0,2', 'min:1', 'max:10000', 'required_with:gift_card_max_amount'],
-            'gift_card_max_amount' => ['nullable', 'numeric', 'decimal:0,2', 'min:1', 'max:10000', 'required_with:gift_card_min_amount', 'gte:gift_card_min_amount'],
+            // Phase 28 (R27): up to 1,000,000 like the price (was 10,000: too little in taka).
+            'gift_card_amounts.*' => ['numeric', 'decimal:0,2', 'min:1', 'max:'.GiftCards::MAX_AMOUNT, 'distinct'],
+            'gift_card_min_amount' => ['nullable', 'numeric', 'decimal:0,2', 'min:1', 'max:'.GiftCards::MAX_AMOUNT, 'required_with:gift_card_max_amount'],
+            'gift_card_max_amount' => ['nullable', 'numeric', 'decimal:0,2', 'min:1', 'max:'.GiftCards::MAX_AMOUNT, 'required_with:gift_card_min_amount', 'gte:gift_card_min_amount'],
             // Phase 11: specifications ([{ label, value }], null/[] clears) and product links (each list replaces its type).
             'specifications' => ['nullable', 'array', 'max:40'],
             'specifications.*' => ['array'],

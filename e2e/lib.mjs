@@ -250,3 +250,40 @@ export async function preserveStock() {
     return restored
   }
 }
+
+/**
+ * Phase 28: watches the store's "Place order" request (POST /api/shop/orders) on a page, so a suite whose
+ * order isn't placed can say why: no request sent, still waiting, or the answer (status and the start of
+ * its body). Call before clicking Place order; `describe()` afterwards; `stop()` to remove the listeners.
+ */
+export function watchPlaceOrder(page) {
+  const seen = []
+  const isPlaceOrder = (request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/shop/orders'
+  const onRequest = (request) => {
+    if (isPlaceOrder(request)) seen.push({ request, sentAt: Date.now(), answer: null })
+  }
+  const onResponse = async (response) => {
+    const entry = seen.find((item) => item.request === response.request())
+    if (!entry) return
+    const body = await response.text().catch(() => '')
+    entry.answer = `${response.status()} after ${((Date.now() - entry.sentAt) / 1000).toFixed(1)} s: ${body.slice(0, 200)}`
+  }
+  const onFailed = (request) => {
+    const entry = seen.find((item) => item.request === request)
+    if (entry) entry.answer = `failed after ${((Date.now() - entry.sentAt) / 1000).toFixed(1)} s: ${request.failure()?.errorText ?? 'unknown'}`
+  }
+  page.on('request', onRequest)
+  page.on('response', onResponse)
+  page.on('requestfailed', onFailed)
+  return {
+    describe: () =>
+      seen.length === 0
+        ? 'no Place order request was sent'
+        : seen.map((item, index) => `request ${index + 1}: ${item.answer ?? `no answer yet after ${((Date.now() - item.sentAt) / 1000).toFixed(1)} s`}`).join('; '),
+    stop: () => {
+      page.off('request', onRequest)
+      page.off('response', onResponse)
+      page.off('requestfailed', onFailed)
+    },
+  }
+}

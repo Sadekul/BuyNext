@@ -58,7 +58,7 @@ class ProductTransferTest extends TestCase
         $this->assertStringContainsString('attachment; filename="products-', $response->headers->get('Content-Disposition'));
 
         $stream = fopen('php://temp', 'r+');
-        fwrite($stream, $response->getContent());
+        fwrite($stream, $response->streamedContent()); // phase 28: streamed
         rewind($stream);
         $rows = [];
         while (($row = fgetcsv($stream, escape: '')) !== false) {
@@ -161,7 +161,7 @@ class ProductTransferTest extends TestCase
         $this->product(['sku' => 'RT-1', 'category_id' => $this->beauty->id, 'tags' => ['x'], 'description' => '=1+1']);
         $this->product(['sku' => 'RT-2', 'category_id' => $this->beauty->id]);
         $this->app['auth']->forgetGuards();
-        $csv = $this->get('/api/admin/v1/products/export.csv', $this->admin)->assertOk()->getContent();
+        $csv = $this->get('/api/admin/v1/products/export.csv', $this->admin)->assertOk()->streamedContent(); // phase 28: streamed
 
         // The description came out as '=1+1 (safe for spreadsheets); reading it back is a change the shop would see, so only that row differs.
         $this->import($csv)->assertOk()->assertJsonPath('data.errors', [])->assertJsonPath('data.rows', 2)

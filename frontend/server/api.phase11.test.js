@@ -218,14 +218,15 @@ describe('reward points', () => {
     expect(calls[1].body).not.toHaveProperty('reward_points')
   })
 
-  it('an expired session prices the cart as a guest, without the points', async () => {
+  // Phase 28 (R10): this test used to expect a guest-priced retry without the points (the bug: the points
+  // and group discount disappeared). An expired session is now the API's 401; the browser renews it and asks again.
+  it('an expired session is answered 401, keeping the points for the renewed request', async () => {
     let count = 0
     const calls = fakeUpstream({ 'POST /api/v1/cart/validate': () => (++count === 1 ? { status: 401, body: { message: 'Unauthenticated.' } } : { body: { data: { ...QUOTE, rewards: null } } }) })
-    const cart = await (await call('shop/cart/validate', { method: 'POST', cookie: SIGNED_IN, body: { items: [{ productId: 7, quantity: 1 }], rewardPoints: 500 } })).json()
+    const response = await call('shop/cart/validate', { method: 'POST', cookie: SIGNED_IN, body: { items: [{ productId: 7, quantity: 1 }], rewardPoints: 500 } })
+    expect(response.status).toBe(401)
+    expect(calls).toHaveLength(1)
     expect(calls[0].body.reward_points).toBe(500)
-    expect(calls[1].body).not.toHaveProperty('reward_points')
-    expect(calls[1].init.headers).not.toHaveProperty('Authorization')
-    expect(cart).toMatchObject({ rewards: null, rewardPoints: null })
   })
 
   it('orders send the points and answer what was spent and earned; a refused amount keeps its field', async () => {

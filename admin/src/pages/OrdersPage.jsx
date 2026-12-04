@@ -182,7 +182,7 @@ function LiveOrdersPage() {
         description={orders.data ? `${formatCount(orders.data.total)} ${filtered ? 'matching orders' : 'orders'}` : undefined}
         actions={
           <>
-            <a href={ordersCsvUrl({ q, status, paymentStatus: payment, source, zone, cod, confirmation })} className="btn btn--outline" download>
+            <a href={ordersCsvUrl({ q, status, paymentStatus: payment, source, zone, cod, confirmation, delivery })} className="btn btn--outline" download>
               <LuDownload aria-hidden="true" /> Export CSV
             </a>
             {can('orders.create') && (

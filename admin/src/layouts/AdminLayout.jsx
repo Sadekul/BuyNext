@@ -40,7 +40,8 @@ function AdminLayout() {
       </main>
     )
   }
-  if (status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  // Phase 28 (R18): the way back keeps the page's filters too (?delivery=…).
+  if (status === 'signedOut') return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
   if (status === 'forbidden') return <AccessDenied />
   if (status === 'error') {
     return (
