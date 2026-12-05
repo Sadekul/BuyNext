@@ -238,11 +238,11 @@ class StoreCurrencyTest extends TestCase
         $settings->flush();
         $this->assertSame(['549.00', '1429.00', '2749.00', '5500.00', '1.1000'], [$settings->get('standard_price'), $settings->get('express_price'),
             $settings->get('next_day_price'), $settings->get('free_shipping_threshold'), $settings->get('rewards_point_value')]);
-        // Gift card balances to the cent, with a note; spent cards stay as they were.
+        // Gift card balances to the cent, with a note. Phase 29 (R42): spent cards are converted too (0 stays 0).
         $card = $c['giftCard']->fresh();
         $this->assertSame(['2805.00', '2805.00', 'BDT'], [$card->balance, $card->initial_balance, $card->currency]);
         $this->assertSame('Currency changed: 25.50 USD → 2805.00 BDT (rate 110).', $card->transactions()->latest('id')->value('note'));
-        $this->assertSame('USD', $c['spent']->fresh()->currency);
+        $this->assertSame(['0.00', '1100.00', 'BDT'], [$c['spent']->fresh()->balance, $c['spent']->fresh()->initial_balance, $c['spent']->fresh()->currency]);
         // Display currencies are relative to the new store currency.
         $this->assertSame('0.00836364', CurrencyRate::where('code', 'EUR')->value('rate'));
         // Orders and their documents are history: untouched.

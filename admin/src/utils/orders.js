@@ -65,6 +65,14 @@ export function orderActions(order) {
 /** Phase 27 (R6): a cash on delivery order whose only payment so far is its advance (no cash collected yet). */
 export const onlyAdvancePaid = (order) => order.paymentMethod === 'cod' && (order.advancePaid ?? 0) > 0 && !(order.codCollection?.amount > 0)
 
+/**
+ * Phase 29 (R41): a cash on delivery order whose advance SSLCommerz took but held for the risk check
+ * (on hold, advance not recorded yet) → the advance amount; else null. Approving it (Invoice) records
+ * the advance only: the rest is still collected on delivery.
+ */
+export const heldAdvance = (order) =>
+  order?.paymentStatus === 'review' && order.paymentMethod === 'cod' && (order.advanceAmount ?? 0) > 0 && !((order.advancePaid ?? 0) > 0) ? order.advanceAmount : null
+
 /** Phase 8: paid by card through Stripe, so refunds go back to the card through Stripe. */
 export const paidThroughStripe = (order) => order.payment?.provider === 'stripe' && Boolean(order.payment.reference || order.payment.paidAt)
 

@@ -197,7 +197,8 @@ class StockAlertTest extends TestCase
         $this->ask($plate->id, ['email' => 'bob@example.com']);
         $csv = "sku,name,stock_quantity\nPLATE-1,Plate,12\n";
         $this->app['auth']->forgetGuards();
-        $this->post('/api/admin/v1/products/import', ['file' => UploadedFile::fake()->createWithContent('p.csv', $csv), 'dry_run' => '0'],
+        // Phase 29 (R49): an existing product's stock cell is applied only with update_stock.
+        $this->post('/api/admin/v1/products/import', ['file' => UploadedFile::fake()->createWithContent('p.csv', $csv), 'dry_run' => '0', 'update_stock' => '1'],
             [...$this->admin, 'Accept' => 'application/json'])->assertOk();
         $this->assertSame(12, $plate->fresh()->stock_quantity);
         Mail::assertSent(BackInStockMail::class, fn ($mail) => $mail->hasTo('bob@example.com'));

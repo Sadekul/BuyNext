@@ -84,6 +84,10 @@ class OrderDocuments
         if ($order->status === 'cancelled') {
             throw ValidationException::withMessages([$errorKey => 'A cancelled order can\'t be invoiced.']);
         }
+        // Phase 29 (R41): approving a held advance records the advance, whichever way staff invoice it (endpoint, bulk, mark paid).
+        if ($this->isHeldAdvance($order)) {
+            return $this->approveHeldAdvance($order, $admin, $note);
+        }
         // Also refuse when the payment is already recorded (e.g. a paid order without an invoice): never invoice twice.
         // Phase 12: "review" (an SSLCommerz payment held for a risk check) is approved by invoicing it.
         $order->unsetRelation('invoices');
@@ -97,15 +101,48 @@ class OrderDocuments
     }
 
     /**
+     * Phase 29 (R41): a cash on delivery order whose advance SSLCommerz took
+     * but held for a risk check (payment_status review), not recorded yet.
+     */
+    public function isHeldAdvance(Order $order): bool
+    {
+        return $order->payment_status === 'review' && $order->hasAdvance() && Pricing::toCents($order->advance_paid ?? 0) === 0;
+    }
+
+    /**
+     * Phase 29 (R41): staff approve a held advance: the advance is recorded
+     * (what SSLCommerz took: the order's online amount due) with the staff
+     * member as the actor, so the cash to collect stays as it was and a later
+     * refund sends the advance back.
+     */
+    private function approveHeldAdvance(Order $order, ?Admin $admin, ?string $note): Invoice
+    {
+        $text = 'Advance delivery charge paid through SSLCommerz, approved after the risk check. The rest is collected on delivery.';
+
+        return $this->recordAdvance($order, $order->onlineDueCents(), trim($text.' '.($note ?? '')), $admin);
+    }
+
+    /**
      * Phase 14: the advance of a COD order (delivery charge + fee) was paid
      * online: an invoice for it, pending_payment → processing, and
      * partially_paid (paid when nothing is left to collect).
      * Phase 21: the invoice's kind is "advance".
+     * Phase 29 (R41): $admin approved it after SSLCommerz's risk check (null: SSLCommerz reported it).
+     * Phase 29 (R43): when nothing is left to collect on delivery (the gift
+     * card and/or points paid the rest), the rest is recorded too (an
+     * ordinary invoice for their part), so the order is paid: gift cards it
+     * bought are issued, points are earned, and a refund can return it all.
      */
-    public function recordAdvance(Order $order, int $cents, string $note): Invoice
+    public function recordAdvance(Order $order, int $cents, string $note, ?Admin $admin = null): Invoice
     {
-        $invoice = $this->createInvoice($order, null, $cents, $note, true, null, kind: ['kind' => 'advance']);
+        $invoice = $this->createInvoice($order, $admin, $cents, $note, true, null, kind: ['kind' => 'advance'], historyNote: $admin !== null);
         $order->forceFill(['advance_paid' => Pricing::format($cents)])->save();
+
+        $rest = Pricing::toCents($order->grand_total) - $order->paidCents();
+        if ($order->cod_due !== null && $order->codDueCents() === 0 && $rest > 0) {
+            $this->createInvoice($order, $admin, $rest, 'Nothing is left to collect on delivery: the gift card and reward points part of the order is recorded too.',
+                false, null, historyNote: true);
+        }
 
         return $invoice;
     }
@@ -184,7 +221,7 @@ class OrderDocuments
      * Phase 21: $kind = ['kind' => ..., 'collected_via' => ...] for advances and cash collections.
      */
     private function createInvoice(Order $order, ?Admin $admin, int $cents, ?string $note, bool $notify, ?string $paymentStatus, ?string $actor = null,
-        array $kind = []): Invoice
+        array $kind = [], bool $historyNote = false): Invoice
     {
         $paymentBefore = $order->payment_status;
         $invoice = $order->invoices()->create([
@@ -210,7 +247,8 @@ class OrderDocuments
             'payment_status' => $paid,
             'note' => "Invoice {$invoice->number} created; payment of {$order->money($invoice->amount)} recorded."
                 // Phase 10 (part B): the payment's own note ("Paid by card through Stripe.", "Paid through PayPal.", "Paid with gift card ••••ABCD.").
-                .($admin ? '' : ' '.($note ?? 'Paid online.')),
+                // Phase 29: $historyNote also shows the note of a staff member's invoice (an approved advance, the rest of an advance order).
+                .($admin && ! $historyNote ? '' : ' '.($note ?? 'Paid online.')),
             'admin_id' => $admin?->id,
             'actor' => $admin ? null : $actor, // phase 18: "Steadfast" when a courier reported the cash
             'customer_notified' => $notify,

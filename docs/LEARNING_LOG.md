@@ -464,3 +464,13 @@
 - Every visitor input can be malformed, cookies too: decode carefully and never let one bad value break every page
 - A browser check that "skips" proves nothing: when the data it needs is missing, the check should make its own (and delete it afterwards)
 
+
+## Phase 29: money and data-loss bug fixes (2026-12-04)
+
+- A "shortcut" must do the same thing as the long way round: approving a held advance with the usual *Invoice* button booked the whole order as paid, because the invoice code didn't know the payment was only an advance. One helper that every approve path goes through fixes them all at once
+- "Paid" has side effects (points, gift cards issued, sales reports): when a new path makes an order paid, send it through the normal path instead of copying the side effects
+- A one-time conversion has to catch everything, even things that look empty: a spent gift card (balance 0) was skipped by the switch to taka, then a refund put dollars back on it. Recording the rate used lets later code convert anything that was missed
+- An export is a snapshot: importing it later must not undo what happened since (sales). Fields that change all the time (stock) should only be applied when someone says so, and the check should show what would change
+- A permission check belongs on the action, not the screen: "change status" could record payments because the API checked only the screen's permission
+- On a host where the disk is wiped at each deploy, list every folder the app writes to and make sure each one is on the saved volume
+- A test that fails only when the computer is busy is still worth a second look: rerun it alone, and check whether the change touched it, before calling it slow

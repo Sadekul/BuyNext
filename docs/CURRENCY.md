@@ -107,8 +107,11 @@ Reward points (since phase 27): customers keep the same cashback and their point
 
 Also changed:
 
-- unused gift card balances (and their initial amount) become taka, to the paisa, with a
-  transaction note on each card ("Currency changed: 25.50 USD → 2805.00 BDT (rate 110).")
+- every gift card in the old currency, also spent ones (since phase 29, R42: a refund onto a
+  spent card then lands in taka): balance and initial amount become taka, to the paisa, with a
+  transaction note on each card ("Currency changed: 25.50 USD → 2805.00 BDT (rate 110)."). A
+  card an older switch left in dollars is converted the same way the next time money goes
+  onto it (a refund, a cancelled order, a staff adjustment)
 - saved carts' subtotals (used by cart reminder emails)
 - display currency rates (divided by the rate, so they stay right relative to taka); a
   display currency equal to the new store currency is switched off

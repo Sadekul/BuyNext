@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Services\Pricing;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Phase 12: the store currency (BUYNEST_CURRENCY, a deployment setting) and
@@ -75,6 +76,59 @@ final class Currency
         $text = ($cents < 0 ? '-' : '').$info['symbol'].number_format(abs($cents) / 100, $info['decimals']);
 
         return $locale === null ? $text : Locale::digits($text, $locale);
+    }
+
+    /**
+     * Phase 29 (R42, R44): the rate the currency switch recorded between
+     * $from and $to (currency_conversions, the latest one): [rate as stored,
+     * inverse?, how the rate is written in notes ("110", or "1/110" when only
+     * the other way round was recorded)], or null when the switch recorded
+     * none. ["1", false, "1"] for the same currency.
+     *
+     * @return array{0: string, 1: bool, 2: string}|null
+     */
+    public static function switchRate(string $from, string $to): ?array
+    {
+        $from = strtoupper($from);
+        $to = strtoupper($to);
+        if ($from === $to) {
+            return ['1', false, '1'];
+        }
+        $rate = DB::table('currency_conversions')->where('from_currency', $from)->where('to_currency', $to)->latest('id')->value('rate');
+        if ($rate !== null && (float) $rate > 0) {
+            return [(string) $rate, false, self::rateText((string) $rate)];
+        }
+        $inverse = DB::table('currency_conversions')->where('from_currency', $to)->where('to_currency', $from)->latest('id')->value('rate');
+        if ($inverse !== null && (float) $inverse > 0) {
+            return [(string) $inverse, true, '1/'.self::rateText((string) $inverse)];
+        }
+
+        return null;
+    }
+
+    /**
+     * Phase 29 (R42, R44): $cents of $from in $to at the rate the currency
+     * switch recorded, rounded to the cent (halves up); the same amount for
+     * the same currency; null when the switch recorded no rate between them.
+     */
+    public static function convertAtSwitchRate(int $cents, string $from, string $to): ?int
+    {
+        $rate = self::switchRate($from, $to);
+        if ($rate === null) {
+            return null;
+        }
+        [$value, $inverse] = $rate;
+        if (strtoupper($from) === strtoupper($to)) {
+            return $cents;
+        }
+
+        return (int) round($inverse ? $cents / (float) $value : $cents * (float) $value, 0, PHP_ROUND_HALF_UP);
+    }
+
+    /** "110.00000000" → "110", "0.00909091" stays. */
+    public static function rateText(string $rate): string
+    {
+        return str_contains($rate, '.') ? rtrim(rtrim($rate, '0'), '.') : $rate;
     }
 
     /** Does PayPal accept $code (the store currency by default)? */

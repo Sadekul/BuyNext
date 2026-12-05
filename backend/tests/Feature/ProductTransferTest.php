@@ -84,6 +84,7 @@ class ProductTransferTest extends TestCase
 
         $this->import($csv)->assertOk()->assertExactJson(['data' => [
             'dry_run' => true, 'rows' => 3, 'created' => 1, 'updated' => 1, 'unchanged' => 1, 'errors' => [], 'warnings' => [], // phase 11: warnings
+            'update_stock' => false, 'stock_changes' => [], // phase 29 (R49)
         ]]);
         $this->assertNull(Product::where('sku', 'NEW-1')->first());
         $this->assertSame('Old One', $existing->fresh()->name);

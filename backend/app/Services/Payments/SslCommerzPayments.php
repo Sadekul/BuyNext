@@ -674,17 +674,21 @@ class SslCommerzPayments
         $method = self::methodLabel($order) ?? 'SSLCommerz';
 
         if (($details['risk_level'] ?? '0') === '1') {
+            // Phase 29 (R41): a held cash on delivery advance is approved with the invoice too, which records only the advance.
+            $advance = $order->hasAdvance();
             $order->forceFill(['payment_status' => 'review'])->save();
             $order->history()->create([
                 'status' => $order->status,
                 'payment_status' => 'review',
                 'note' => "SSLCommerz took {$paidText} with {$method} (bank transaction {$bankTranId}) but flagged it as risky"
-                    .(isset($details['risk_title']) ? " ({$details['risk_title']})" : '').'. The payment is on hold: check it, then create the invoice, '
+                    .(isset($details['risk_title']) ? " ({$details['risk_title']})" : '').'. The payment is on hold: check it, then '
+                    .($advance ? 'create the invoice to record the advance (the rest is still collected on delivery), ' : 'create the invoice, ')
                     .'or cancel the order and refund it in the SSLCommerz panel.',
                 'customer_notified' => false,
             ]);
             $this->problem($order, "Payment on hold for order {$order->number}",
-                "SSLCommerz flagged the payment ({$paidText}, {$method}) as risky. Check it, then create the invoice or cancel and refund.");
+                "SSLCommerz flagged the payment ({$paidText}, {$method}) as risky. Check it, then "
+                .($advance ? 'create the invoice to record the advance' : 'create the invoice').' or cancel and refund.');
 
             return 'review';
         }

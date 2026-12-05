@@ -10,7 +10,7 @@ This guide takes you from a GitHub repository to a live shop, one click at a tim
 | Queue worker | Railway, service **worker** | the same image, sends newsletter batches and other queued work |
 | Scheduler | Railway, service **scheduler** | the same image, runs the every-minute jobs (price rules, clean-ups) |
 | Database | Railway, **MySQL** | managed MySQL with its own volume |
-| Product photos | Railway **volume** on the api service | `/var/www/html/storage/app/public` |
+| Product and review photos | Railway **volume** on the api service | `/var/www/html/storage/app` (product photos in `public/`, review photos in `private/`) |
 | Database backups (phase 9) | an S3-compatible **bucket** (Railway bucket, Cloudflare R2, Backblaze B2, AWS S3) | daily `mysqldump` at 03:00 by the scheduler, kept 14 days; see [step 15](#15-database-backups-and-restoring) |
 | Error alerts (phase 9) | [Sentry](https://sentry.io) (optional) | server errors and browser errors, without personal data; see [step 14](#14-error-alerts-sentry) |
 | Store + admin + server functions | Vercel (`frontend/`) | static pages plus the sign-in service, admin API, media and payment functions |
@@ -166,14 +166,27 @@ What each group means:
 
 ## 5. The photo volume
 
-Uploaded product photos must survive redeploys, so they live on a Railway volume, not inside the container.
+Uploaded photos must survive redeploys, so they live on a Railway volume, not inside the container.
 
 1. Project canvas → right-click the **api** service → **Attach volume** (or **Create → Volume** and pick api).
-2. **Mount path:** `/var/www/html/storage/app/public`
+2. **Mount path:** `/var/www/html/storage/app` (the whole `storage/app` folder, not only `storage/app/public`)
 3. Volume → **Backups:** turn on scheduled backups.
+
+What the volume holds (every Laravel disk in `backend/config/filesystems.php` that keeps data is under this one folder):
+
+| Folder | Disk | What |
+| --- | --- | --- |
+| `storage/app/public` | `public` | product photos and their resized copies, served at `/storage/...` through the `public/storage` link |
+| `storage/app/private` | `local` | customers' review photos (never served directly: the API checks who may see them) |
+| `storage/app/backups` | `backups` with `BACKUP_DISK=local` | database backups; on Railway use a bucket instead ([step 15](#15-database-backups-and-restoring)), because the scheduler service can't reach this volume |
+
+Nothing else needs a volume: invoices, packing slips and CSV exports are made when asked for, an imported CSV is read straight from the upload, and logs go to Railway's log view. Until phase 29 this guide mounted only `storage/app/public`, so review photos (in `private`) were lost at every redeploy.
+
+**Already deployed with the old mount path** (`/var/www/html/storage/app/public`)? Change the volume's mount path to `/var/www/html/storage/app` and redeploy. The photos that were at the volume's top level are now in `storage/app/products/...` instead of `storage/app/public/products/...`: move them back once with `railway ssh --service api`, then `cd /var/www/html/storage/app && mkdir -p public && mv products public/` (and any other folder that isn't `public`, `private` or `backups`). Review photos uploaded before the change were already lost; their reviews keep their text.
 
 Good to know:
 - A volume belongs to one service. Only **api** gets it; the worker and scheduler don't handle photos.
+- `backend/docker/start.sh` creates `storage/app/public` and `storage/app/private` on the volume at every start (a new volume is empty), gives them to `www-data`, and the web role then runs `storage:link`, so `public/storage` points at `storage/app/public` on the volume.
 - While a service with a volume redeploys, Railway stops the old container before starting the new one, so the API is unavailable for roughly the build-to-healthy time (usually under a minute). The store keeps loading; signing in and checkout wait until it's back.
 - Railway mounts volumes owned by `root`. The container starts as root only long enough to give that folder to the `www-data` user, then runs everything as `www-data` (see `backend/docker/start.sh`).
 
@@ -303,7 +316,7 @@ Tick each one, in order:
 - [ ] **Sign up** with a real address: the 6-digit code arrives within a minute. Confirm, sign out, sign in with "Keep me signed in", reload: still signed in.
 - [ ] Browse quickly for a minute: no "Too many attempts" (if you get them, `BUYNEST_BFF_KEY` and `BFF_SHARED_KEY` don't match).
 - [ ] **Admin:** `https://<store>/admin/` → sign in with the owner from step 12 → the dashboard loads.
-- [ ] **Photo upload persists:** in the admin, open a product → upload a photo → it shows on the store at `/media/products/…`. Then Railway → api → **Redeploy**; once it's back, the photo is still there.
+- [ ] **Photo upload persists:** in the admin, open a product → upload a photo → it shows on the store at `/media/products/…`. Post a review with a photo on the store and approve it. Then Railway → api → **Redeploy**; once it's back, both photos are still there.
 - [ ] **Card order:** add to cart → checkout → pay by card → "Continue to secure payment" → Stripe's page. Card `4242 4242 4242 4242`, any future date, any 3-digit CVC, any name/postcode. You return to "Payment received — thank you"; within seconds the order shows **Paid by card**, an invoice email arrives, and Stripe → Webhooks → your endpoint shows the event answered **200**.
 - [ ] **Cancelled payment:** start another card order, click Stripe's back arrow → "Payment not completed" with **Pay now**, which opens Stripe again.
 - [ ] **Refund:** in the admin, create a credit memo for the paid order → Stripe's dashboard shows the refund on that payment.
@@ -376,7 +389,7 @@ Restoring **replaces** the database's contents with the backup's. Practise it on
 5. **Start again:** in the api shell `artisan migrate --force` (a backup from before a newer release gets its newer tables back), then `artisan up`. Redeploy **worker** and **scheduler**. Turn the MySQL **TCP Proxy off** again.
 6. **Practise on a copy** (no downtime): in step 4 restore into a new database instead: `mysql -h … -P … -u root -p -e 'CREATE DATABASE restore_check'`, then the same command with `restore_check` instead of `railway`; compare a few counts (`SELECT COUNT(*) FROM orders;` in both), then `DROP DATABASE restore_check;`. This procedure was tested on the development database: a backup made with `buynest:backup` was restored with the command above into an empty MySQL 8.4 server; all 52 tables came back, and their row counts matched the live database except for tables that changed after the backup's moment (sessions, cache, audit log, new sign-ups).
 
-Photos are not in the database backup: they live on the api volume, covered by Railway's volume backups (step 5).
+Photos are not in the database backup: product and review photos live on the api volume (`storage/app`), covered by Railway's volume backups (step 5).
 
 ## Everyday operations
 

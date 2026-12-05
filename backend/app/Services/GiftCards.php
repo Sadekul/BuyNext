@@ -14,6 +14,7 @@ use App\Support\Currency;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -147,12 +148,16 @@ class GiftCards
         if (! $card) {
             return;
         }
-        $converted = $this->cardAmount($order, $card, $cents);
+        // Phase 29 (R42): a card left in an older store currency is converted first (it couldn't be used otherwise).
+        $inStoreCurrency = $this->bringToStoreCurrency($card);
+        $converted = $inStoreCurrency ? $this->cardAmount($order, $card, $cents) : null;
         if ($converted === null) {
+            [$from, $to] = $inStoreCurrency ? [$order->currencyCode(), $card->currency] : [$card->currency, Currency::store()];
             app(AdminNotifications::class)->notify('payment_problem', "order:{$order->id}:gift_card_currency",
                 "Gift card amount of cancelled order {$order->number} not returned",
                 'Order '.$order->number.' was paid partly with gift card ••••'.$card->last4.' ('.$order->money(Pricing::format($cents)).' '.$order->currencyCode()
-                .'), but the card is now in '.$card->currency.' and no exchange rate was recorded for '.$order->currencyCode().' → '.$card->currency
+                .'), but the card is in '.$card->currency.($inStoreCurrency ? '' : ' and the store in '.Currency::store())
+                .' and no exchange rate was recorded for '.$from.' → '.$to
                 .'. Add the amount to the card by hand (Gift cards → Adjust balance).', "/orders/{$order->number}");
 
             return;
@@ -179,10 +184,14 @@ class GiftCards
             return;
         }
         $card = GiftCard::whereKey($order->gift_card_id)->lockForUpdate()->firstOrFail();
+        // Phase 29 (R42): a card left in an older store currency is converted to the store currency first; refused without a recorded rate.
+        if (! $this->bringToStoreCurrency($card)) {
+            throw ValidationException::withMessages(['refund' => $this->noStoreRateMessage($card)]);
+        }
         // Phase 27 (R8): in the card's currency (the switch's rate); refused (the memo isn't saved) when no rate was recorded.
         $converted = $this->cardAmount($order, $card, $cents);
         if ($converted === null) {
-            throw ValidationException::withMessages(['refund' => $this->noRateMessage($order, $card)]);
+            throw ValidationException::withMessages(['refund' => $this->noRateMessage($order, $card->currency, $card)]);
         }
         $this->change($card, $converted[0], "Refund {$memo->number} on order {$order->number}.{$converted[1]}", orderId: $order->id, creditMemoId: $memo->id);
     }
@@ -198,13 +207,24 @@ class GiftCards
             return null;
         }
         $card = GiftCard::find($order->gift_card_id);
+        if (! $card) {
+            return null;
+        }
+        // Phase 29 (R42): the card's currency once refundTo() has brought it to the store currency.
+        $currency = strtoupper((string) ($card->currency ?: 'USD'));
+        if ($currency !== Currency::store()) {
+            if (Currency::switchRate($currency, Currency::store()) === null) {
+                return $this->noStoreRateMessage($card);
+            }
+            $currency = Currency::store();
+        }
 
-        return $card && $this->cardAmount($order, $card, $cents) === null ? $this->noRateMessage($order, $card) : null;
+        return Currency::switchRate($order->currencyCode(), $currency) === null ? $this->noRateMessage($order, $currency, $card) : null;
     }
 
-    private function noRateMessage(Order $order, GiftCard $card): string
+    private function noRateMessage(Order $order, string $currency, GiftCard $card): string
     {
-        return "Gift card ••••{$card->last4} is in {$card->currency} and this order is in {$order->currencyCode()}, but no exchange rate was recorded "
+        return "Gift card ••••{$card->last4} is in {$currency} and this order is in {$order->currencyCode()}, but no exchange rate was recorded "
             .'between them, so the refund can\'t be put back on the card.';
     }
 
@@ -222,21 +242,48 @@ class GiftCards
         if ($from === $to) {
             return [$cents, ''];
         }
-        $rate = DB::table('currency_conversions')->where('from_currency', $from)->where('to_currency', $to)->latest('id')->value('rate');
-        $inverse = $rate === null ? DB::table('currency_conversions')->where('from_currency', $to)->where('to_currency', $from)->latest('id')->value('rate') : null;
-        if (($rate === null || (float) $rate <= 0) && ($inverse === null || (float) $inverse <= 0)) {
+        // Phase 29 (R42): one helper for "at the switch's rate" (Currency::convertAtSwitchRate).
+        $rate = Currency::switchRate($from, $to);
+        $converted = Currency::convertAtSwitchRate($cents, $from, $to);
+        if ($rate === null || $converted === null) {
             return null;
         }
-        $converted = $rate !== null ? (int) round($cents * (float) $rate) : (int) round($cents / (float) $inverse);
-        $rateText = $rate !== null ? self::rateText((string) $rate) : '1/'.self::rateText((string) $inverse);
 
-        return [$converted, ' '.Currency::formatCents($cents, $from)." {$from} → ".Currency::formatCents($converted, $to)." {$to} (rate {$rateText})."];
+        return [$converted, ' '.Currency::formatCents($cents, $from)." {$from} → ".Currency::formatCents($converted, $to)." {$to} (rate {$rate[2]})."];
     }
 
-    /** "110.00000000" → "110", "0.00909091" stays. */
-    private static function rateText(string $rate): string
+    /**
+     * Phase 29 (R42): before money goes onto $card (locked), a card still in
+     * an older store currency (the switch left it, e.g. a spent card before
+     * phase 29) is converted to the store currency at the rate the switch
+     * recorded: balance and initial balance, to the cent, with a transaction
+     * note. Returns false when no rate was recorded (the caller refuses or
+     * tells staff); true when the card is (now) in the store currency.
+     */
+    public function bringToStoreCurrency(GiftCard $card): bool
     {
-        return str_contains($rate, '.') ? rtrim(rtrim($rate, '0'), '.') : $rate;
+        $from = strtoupper((string) ($card->currency ?: 'USD'));
+        $to = Currency::store();
+        if ($from === $to) {
+            return true;
+        }
+        $rate = Currency::switchRate($from, $to);
+        if ($rate === null) {
+            return false;
+        }
+        $convert = fn ($amount) => Pricing::format(Currency::convertAtSwitchRate(Pricing::toCents((string) $amount), $from, $to));
+        $before = $card->balance;
+        $card->forceFill(['balance' => $convert($card->balance), 'initial_balance' => $convert($card->initial_balance), 'currency' => $to])->save();
+        $this->record($card, 0, "Currency changed: {$before} {$from} → {$card->balance} {$to} (rate {$rate[2]}).");
+
+        return true;
+    }
+
+    /** Phase 29 (R42): the message when a card in an older currency can't be converted (no recorded rate). */
+    private function noStoreRateMessage(GiftCard $card): string
+    {
+        return "Gift card ••••{$card->last4} is in {$card->currency} and the store is in ".Currency::store().', but no exchange rate was recorded '
+            .'between them, so nothing can be put on the card.';
     }
 
     /** Staff change the balance by $cents (signed) with a note; it can't go below 0. */
@@ -244,6 +291,11 @@ class GiftCards
     {
         return DB::transaction(function () use ($card, $cents, $note, $admin) {
             $card = GiftCard::whereKey($card->id)->lockForUpdate()->firstOrFail();
+            // Phase 29 (R42): a card left in an older store currency is converted first, so it can be used again; adding money
+            // to it is refused when the switch recorded no rate (taking money off still works in the card's own currency).
+            if (! $this->bringToStoreCurrency($card) && $cents > 0) {
+                throw ValidationException::withMessages(['amount' => $this->noStoreRateMessage($card)]);
+            }
             $before = $card->balance;
             if (Pricing::toCents($card->balance) + $cents < 0) {
                 throw ValidationException::withMessages(['amount' => 'The balance can\'t go below '.Currency::format(0, $card->currency)
@@ -265,12 +317,28 @@ class GiftCards
     public function issueFor(Order $order): void
     {
         $order->loadMissing('items');
+        $lines = $order->items->filter(fn (OrderItem $item) => $item->isGiftCard());
+        if ($lines->isEmpty()) {
+            return;
+        }
+        // Phase 29 (R44): cards are made in the store currency; an order placed in an older one (paid after the switch) is
+        // converted at the switch's rate. Without a recorded rate nothing is guessed: no card, and staff are told.
+        if (Currency::switchRate($order->currencyCode(), Currency::store()) === null) {
+            Log::warning('Gift cards not issued: no exchange rate recorded.', ['order' => $order->number, 'from' => $order->currencyCode(), 'to' => Currency::store()]);
+            app(AdminNotifications::class)->notify('payment_problem', "order:{$order->id}:gift_card_issue",
+                "Couldn't issue gift card for order {$order->number}: no exchange rate",
+                "Order {$order->number} is in {$order->currencyCode()} and gift cards are made in ".Currency::store().', but no exchange rate was recorded '
+                .'between them. Issue the cards by hand (Gift cards → Issue a card) and email the codes.', "/orders/{$order->number}");
+
+            return;
+        }
         $mails = [];
-        foreach ($order->items->filter(fn (OrderItem $item) => $item->isGiftCard()) as $item) {
+        foreach ($lines as $item) {
             $existing = GiftCard::where('purchaser_order_item_id', $item->id)->count();
             $details = $item->gift_card;
+            $cents = Currency::convertAtSwitchRate(Pricing::toCents((string) $details['amount']), $order->currencyCode(), Currency::store());
             for ($n = $existing; $n < $item->quantity; $n++) {
-                [$card, $code] = $this->create(Pricing::toCents((string) $details['amount']), [
+                [$card, $code] = $this->create($cents, [
                     'purchaser_order_item_id' => $item->id,
                     'recipient_email' => $details['recipient_email'] ?? null,
                     'recipient_name' => $details['recipient_name'] ?? null,

@@ -289,6 +289,26 @@ describe('CSV export and import', () => {
     expect(toApi(calls).at(-1).search).toBe('?dry_run=0')
   })
 
+  // Phase 29 (R49): an export's stock is that morning's: existing products' stock changes only when asked.
+  it('passes "also update stock levels" through and returns the stock changes', async () => {
+    const report = {
+      dry_run: true, rows: 2, created: 0, updated: 0, unchanged: 2, errors: [], warnings: [], update_stock: false,
+      stock_changes: [{ row: 2, sku: 'BEA-1', name: 'Mascara', from: 15, to: 20, secret: 'x' }, { row: '3', sku: 'BEA-2', name: 'Lipstick', from: null, to: 'a lot' }],
+    }
+    const calls = fakeLaravel({ 'POST /api/admin/v1/products/import': (entry) => ({ body: { data: { ...report, update_stock: new URLSearchParams(entry.search).get('update_stock') === '1' } } }) })
+    const body = multipartBody('file', 'products.csv', 'text/csv', 'sku,name,stock_quantity\nBEA-1,Mascara,20\n')
+    const off = await (await admin('products/import?dryRun=true&updateStock=false', { method: 'POST', headers: { 'Content-Type': MULTIPART }, raw: body })).json()
+    expect(toApi(calls)[0].search).toBe('?dry_run=1')
+    expect(off).toMatchObject({ updateStock: false, unchanged: 2 })
+    expect(off.stockChanges).toEqual([{ row: 2, sku: 'BEA-1', name: 'Mascara', from: 15, to: 20 }, { row: 3, sku: 'BEA-2', name: 'Lipstick', from: null, to: null }])
+    const on = await (await admin('products/import?dryRun=false&updateStock=true', { method: 'POST', headers: { 'Content-Type': MULTIPART }, raw: body })).json()
+    expect(toApi(calls).at(-1).search).toBe('?dry_run=0&update_stock=1')
+    expect(on.updateStock).toBe(true)
+    // Anything but "true" leaves it off.
+    await admin('products/import?updateStock=1', { method: 'POST', headers: { 'Content-Type': MULTIPART }, raw: body })
+    expect(toApi(calls).at(-1).search).toBe('?dry_run=1')
+  })
+
   it('refuses a CSV over the cap, and keeps a report sent with a 422', async () => {
     const calls = fakeLaravel({ 'POST /api/admin/v1/products/import': { status: 422, body: { message: 'Fix the rows.', data: { dry_run: false, rows: 1, errors: [{ row: 2, column: 'sku', message: 'Required.' }] } } } })
     const big = multipartBody('file', 'big.csv', 'text/csv', 'x'.repeat(2 * 1024 * 1024 + 70 * 1024))

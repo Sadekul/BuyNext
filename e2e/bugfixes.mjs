@@ -31,15 +31,39 @@
 // R9, R10, R12, R18 and R23 are covered by unit and proxy tests (switching delivery methods off, an hour-old session,
 // a host's headers, a session expiring mid-page and a malformed cookie can't be staged safely here).
 //
+// Phase 29 (docs/backend/PHASE29_CONTRACT.md), money and data-loss bugs:
+// R48 ("Refund this return" told staff to pay back by hand when the provider refunds): the Owner places a throwaway
+// bank transfer order for a guest, invoices, ships and delivers it through the API; tinker then records the payment as
+// SSLCommerz would have (bKash; the one step that can't be made offline); a return of one item is approved and received.
+// On the return page "Refund this return" opens the dialog, which says the refund goes back through SSLCommerz and not
+// "return the money yourself". The dialog is cancelled: nothing is refunded and SSLCommerz is never called.
+// R49 (a product CSV import put back the stock from when the file was exported): Import / Export → Download CSV with the
+// product's name; meanwhile its stock goes down by 1 (as a sale would); a file with the exported sku and name and a
+// changed stock cell is checked: the "Stock changes" table lists today → in the file, the note says it is ignored, and
+// the stock is unchanged; with "Also update stock levels" ticked, the check and "Import now" set the file's stock.
+// R64 ("change status" could record payments): a throwaway role with only View orders + Change status and its admin;
+// on an unpaid throwaway order the page offers no Invoice and "mark paid" through the sign-in service answers 403.
+// R41, R42, R43, R44 and R54 are covered by backend and admin tests (a risky SSLCommerz advance, the currency switch and
+// Railway volumes can't be staged offline here).
+//
 // Put back (in finally, even on failure): the product's name and stock; the order cancelled; the throwaway customer
 // deleted; the throwaway admins moved to the Viewer role and deactivated; the throwaway role deleted; (phase 28) the
 // store's support phone and the gift card product's amounts as they were. Leftovers of an interrupted earlier run
 // (admins, customers, roles, a renamed product, the test support phone) are cleaned the same way first. Left behind on
 // purpose (like the other suites): the cancelled order, emails in the dev mailbox and the audit entries.
+// Phase 29 puts back (in finally): the R48 order's payment fields (bank transfer again, so no fake SSLCommerz payment
+// stays), its return closed, the R64 order cancelled, both products' stock as at the start, the R64 admin deactivated
+// and its role deleted. Leftovers of an interrupted run (an order with the test payment reference, open returns and
+// orders of the test guest, the R64 admin and role) are cleaned the same way first; an interrupted run's stock can't
+// be known, so it isn't touched. Left on purpose: the delivered R48 order (with its invoice and closed return).
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { ADMIN_USER, BASE, LARAVEL, LARAVEL_URL, SHOPPER, adminSignIn, axeViolations, launch, reporter, storefrontSignIn, visible, watchErrors } from './lib.mjs'
 
-const report = reporter('bugfixes: phases 26 and 28 (product saves keep the stock, Sales staff phone orders, staff managers can’t raise their own power; CSV delivery filter, Delivery zones for viewers, the invoice phone, taka gift cards)')
+const report = reporter(
+  'bugfixes: phases 26, 28 and 29 (product saves keep the stock, Sales staff phone orders, staff managers can’t raise their own power; CSV delivery filter, Delivery zones for viewers, the invoice phone, taka gift cards; provider refunds of returns, imports keep the stock, status-only roles can’t mark paid)',
+)
 const { log } = report
 if (!LARAVEL) {
   console.log('(Skipped: needs the BuyNest API, E2E_ACCOUNTS=laravel)')
@@ -65,6 +89,16 @@ const GIFT_CARD_TEST_AMOUNT = 11_000
 const DELIVERY_STATUSES = ['booked', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'partly_delivered', 'on_hold', 'returned', 'cancelled', 'shipped']
 const OWN_ROLE = /You can't change the permissions of your own role\. Ask an Owner\./
 const NOT_YOURS = /You can only give permissions you have yourself/
+// Phase 29.
+const BACKEND = join(import.meta.dirname, '..', 'backend')
+const REFUND_GUEST_PREFIX = 'refund.bugfix.'
+const refundGuest = { first_name: 'Rumi', last_name: 'Bugfix', email: `${REFUND_GUEST_PREFIX}${run}@buynest.test` }
+const STATUS_PREFIX = 'status.bugfix.'
+const statusOnly = { email: `${STATUS_PREFIX}${run}@buynest.test`, password: 'StatusBugfix2026pass', name: 'Sara Status' }
+const STATUS_ROLE_PREFIX = 'Bugfix status only'
+const PROVIDER_MARK = 'E2E-BUGFIX-' // the payment reference tinker gives the R48 order (a leftover is recognised by it)
+/** Phase 29: an order with the test SSLCommerz payment becomes the bank transfer order it was. */
+const PUT_BACK_PAYMENT = `App\\Models\\Order::where('payment_reference', 'like', '${PROVIDER_MARK}%')->get()->each(fn ($o) => $o->forceFill(['payment_method' => 'bank_transfer', 'payment_provider' => null, 'payment_reference' => null, 'paid_at' => null, 'payment_details' => null])->save());`
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const squash = (text) => (text ?? '').replace(/\s+/g, ' ').trim()
 
@@ -89,7 +123,11 @@ const errors = []
 let owner = null
 let browser = null
 // product: { id, name, stock }; phase 28: viewerId, supportPhone ({ value } as it was), giftCard ({ id, amounts, min, max } as it was).
-const made = { salesId: null, managerId: null, roleId: null, customerId: null, order: null, product: null, viewerId: null, supportPhone: null, giftCard: null, giftCardProductId: null }
+// Phase 29: orders (throwaway order numbers), returns, providerOrder (the R48 order with SSLCommerz fields), stock ([{ id, stock }] as at the start), statusRoleId, statusAdminId.
+const made = {
+  salesId: null, managerId: null, roleId: null, customerId: null, order: null, product: null, viewerId: null, supportPhone: null, giftCard: null, giftCardProductId: null,
+  orders: [], returns: [], providerOrder: null, stock: [], statusRoleId: null, statusAdminId: null,
+}
 const admin$ = (path, options = {}) => api(`/api/admin/v1${path}`, { token: owner, ...options })
 const listAll = async (path) => {
   const found = []
@@ -109,6 +147,7 @@ try {
   browser = await launch()
   await runChecks()
   await runPhase28Checks()
+  await runPhase29Checks()
 } catch (error) {
   log(false, `suite stopped early: ${error.message.split('\n')[0]}`)
 } finally {
@@ -471,7 +510,237 @@ async function runPhase28Checks() {
   })
 }
 
+// ---------------------------------------------------------------- Phase 29 checks
+async function runPhase29Checks() {
+  async function part(name, body) {
+    try {
+      await body()
+    } catch (error) {
+      log(false, `${name} stopped early: ${error.message.split('\n')[0]}`)
+    }
+  }
+  async function adminPage(account = ADMIN_USER) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, bypassCSP: true, acceptDownloads: true })
+    context.setDefaultTimeout(15000)
+    const page = watchErrors(await context.newPage(), errors)
+    await adminSignIn(page, account)
+    await page.getByRole('navigation', { name: 'Admin' }).waitFor({ timeout: 20000 })
+    return page
+  }
+  const fromPage = (page, path, init = {}) =>
+    page.evaluate(
+      async ([url, options]) => {
+        const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } })
+        return { status: response.status, body: await response.json().catch(() => null) }
+      },
+      [path, init],
+    )
+  const axe = async (page, name) => {
+    const violations = await axeViolations(page)
+    log(violations.length === 0, `axe ${name}: ${violations.join(', ') || 'no violations'}`)
+  }
+  const remember = (product) => {
+    if (!made.stock.some((item) => item.id === product.id)) made.stock.push({ id: product.id, stock: product.stock_quantity })
+  }
+
+  // Active simple products with stock, whose name a CSV keeps as it is (no formula-looking first letter).
+  const eligible = (await listAll('/products?status=active')).filter(
+    (item) => !item.has_variants && (item.type ?? 'simple') === 'simple' && (item.min_order_quantity ?? 1) <= 1 && item.stock_quantity >= 3 && !String(item.name).includes(NAME_MARK) && !/^[=+\-@]/.test(String(item.name)) && item.sku &&
+      item.id !== made.product?.id, // phase 26's R5 product: its own clean-up puts its stock back
+  )
+  if (eligible.length < 2) throw new Error(`need 2 active simple products with stock ≥ 3 (found ${eligible.length})`)
+  const [forOrders, forImport] = eligible
+
+  /** A throwaway guest order placed by the Owner (bank transfer: no gateway), with a Dhanmondi address. */
+  async function guestOrder(product) {
+    const division = ((await api('/api/v1/places/bd/divisions')).body?.data ?? []).find((item) => item.name_en === 'Dhaka')
+    const district = ((await api(`/api/v1/places/bd/districts?division=${division?.id}`)).body?.data ?? []).find((item) => item.name_en === 'Dhaka')
+    const area = ((await api(`/api/v1/places/bd/areas?district=${district?.id}`)).body?.data ?? []).find((item) => item.name_en === 'Dhanmondi')
+    if (!area) throw new Error('could not find Dhaka › Dhaka › Dhanmondi')
+    remember(product)
+    const placed = await admin$('/orders', {
+      method: 'POST',
+      body: {
+        guest: { email: refundGuest.email, phone: '01712345678', first_name: refundGuest.first_name, last_name: refundGuest.last_name },
+        items: [{ product_id: product.id, quantity: 1 }],
+        shipping_address: {
+          first_name: refundGuest.first_name, last_name: refundGuest.last_name, phone: '01712345678', line1: 'House 9, Road 29', city: 'Dhaka', postal_code: area.postcodes?.[0] ?? '1209',
+          country: 'Bangladesh', division_id: division.id, district_id: district.id, area_id: area.id,
+        },
+        same_as_shipping: true, shipping_method: 'standard', payment_method: 'bank_transfer', notify_customer: false, note: `Phase 29 browser suite ${run}`,
+      },
+    })
+    const number = placed.body?.data?.number ?? null
+    if (number) made.orders.push(number)
+    return { number, status: placed.status, problem: number ? '' : JSON.stringify(placed.body?.errors ?? placed.body?.message ?? '') }
+  }
+
+  // ---------- R48: "Refund this return" on an order a provider (SSLCommerz) was paid through ----------
+  await part('R48 refund wording', async () => {
+    const order = await guestOrder(forOrders)
+    log(Boolean(order.number), `a throwaway bank transfer order for a guest (${order.number ?? order.problem}, ${order.status})`)
+    if (!order.number) return
+    const invoiced = await admin$(`/orders/${order.number}/invoices`, { method: 'POST', body: { notify_customer: false } })
+    const shipped = await admin$(`/orders/${order.number}/shipments`, { method: 'POST', body: { carrier: 'other', notify_customer: false } })
+    const delivered = await admin$(`/orders/${order.number}`, { method: 'PATCH', body: { status: 'delivered', notify_customer: false } })
+    log([invoiced.status, shipped.status, delivered.status].every((status) => status === 200 || status === 201), `invoiced, shipped and delivered (${invoiced.status}, ${shipped.status}, ${delivered.status})`)
+    // The one step the browser can't make offline: the payment as SSLCommerz would have recorded it (bKash). Put back in the clean-up.
+    tinker(
+      `$o = App\\Models\\Order::where('number', '${order.number}')->firstOrFail(); $o->forceFill(['payment_method' => 'sslcommerz', 'payment_provider' => 'sslcommerz', 'payment_reference' => '${PROVIDER_MARK}${run}', 'paid_at' => now(),` +
+        ` 'payment_details' => ['tran_id' => '${PROVIDER_MARK}${run}', 'bank_tran_id' => '${PROVIDER_MARK}${run}', 'card_type' => 'BKASH-BKash']])->save();`,
+    )
+    made.providerOrder = order.number
+    const lines = (await admin$(`/orders/${order.number}/refundable`)).body?.data?.items ?? []
+    const line = lines[0]
+    const opened = line ? await admin$(`/orders/${order.number}/returns`, { method: 'POST', body: { items: [{ order_item_id: line.order_item_id, quantity: 1 }], reason: 'Damaged', notify_customer: false } }) : null
+    const rma = opened?.body?.data
+    if (rma?.number) made.returns.push(rma.number)
+    const approved = rma ? await admin$(`/returns/${rma.number}`, { method: 'PATCH', body: { status: 'approved', notify_customer: false } }) : null
+    const received = rma
+      ? await admin$(`/returns/${rma.number}`, { method: 'PATCH', body: { status: 'received', items: rma.items.map((item) => ({ return_item_id: item.id, condition: 'unopened' })), restock: false, notify_customer: false } })
+      : null
+    log(received?.status === 200, `a return of 1 × "${forOrders.name}", approved and received (${rma?.number ?? JSON.stringify(opened?.body?.errors ?? opened?.body?.message ?? '')}; ${opened?.status}, ${approved?.status}, ${received?.status})`)
+    if (received?.status !== 200) return
+
+    const page = await adminPage()
+    await page.goto(`${BASE}/admin/returns/${rma.number}`, { waitUntil: 'networkidle' })
+    const button = page.getByRole('button', { name: 'Refund this return' })
+    log(await visible(button, 20000), '"Refund this return" is offered once the order is loaded')
+    await button.click()
+    const dialog = page.getByRole('dialog', { name: `Refund return ${rma.number}` })
+    await dialog.getByRole('button', { name: /^Refund / }).waitFor({ timeout: 20000 })
+    const text = squash(await dialog.innerText())
+    log(/goes back through SSLCommerz/.test(text) && !/return the money yourself/i.test(text), `the dialog says SSLCommerz refunds it, not "return the money yourself" ("${text.slice(0, 160)}…")`)
+    await axe(page, 'Refund this return (SSLCommerz order)')
+    // Nothing is refunded: SSLCommerz is never called.
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.context().close()
+  })
+
+  // ---------- R49: an import keeps today's stock unless "Also update stock levels" is ticked ----------
+  await part('R49 import stock', async () => {
+    const before = (await admin$(`/products/${forImport.id}`)).body?.data
+    if (!before) throw new Error(`could not read product ${forImport.id}`)
+    remember(before)
+    const page = await adminPage()
+    await page.goto(`${BASE}/admin/import-export`, { waitUntil: 'networkidle' })
+    const exportPanel = page.locator('section[aria-labelledby="export-title"]')
+    await exportPanel.getByLabel('Search', { exact: true }).fill(before.name)
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), exportPanel.getByRole('link', { name: /Download CSV/ }).click()])
+    const path = await file.path()
+    const rows = parseCsv(path ? readFileSync(path, 'utf8').replace(/^﻿/, '') : '')
+    const header = rows[0] ?? []
+    const at = (column) => header.indexOf(column)
+    const row = rows.slice(1).find((cells) => cells[at('sku')] === before.sku)
+    log(Boolean(row) && Number(row?.[at('stock_quantity')]) === before.stock_quantity, `the export has "${before.name}" (${before.sku}) with stock ${row?.[at('stock_quantity')]}`)
+    if (!row) return
+
+    // Meanwhile a sale lowers the stock; the file still has the morning's number, and someone typed a new one in it.
+    const today = before.stock_quantity - 1
+    const sold = await admin$(`/products/${before.id}`, { method: 'PATCH', body: { stock_quantity: today } })
+    const inFile = before.stock_quantity + 5
+    log(sold.status === 200, `meanwhile the stock goes down to ${today} (PATCH ${sold.status}); the file's cell is changed to ${inFile}`)
+    // Only the columns needed: sku and name as exported, and the changed stock cell.
+    const csv = toCsv([['sku', 'name', 'stock_quantity'], [row[at('sku')], row[at('name')], String(inFile)]])
+    const upload = () => page.getByLabel('CSV file').setInputFiles({ name: `stock-${run}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') })
+
+    const box = page.getByRole('checkbox', { name: 'Also update stock levels' })
+    log(!(await box.isChecked()), '"Also update stock levels" is off by default')
+    await upload()
+    await page.getByRole('button', { name: /Check file/ }).click()
+    const table = page.getByRole('table', { name: /Stock changes/ })
+    log(await visible(table, 20000), 'the check lists the stock changes')
+    const cells = squash(await table.innerText().catch(() => ''))
+    const count = (value) => value.toLocaleString('en-US')
+    log(cells.includes(before.sku) && cells.includes(count(today)) && cells.includes(count(inFile)), `…with ${before.sku}: today ${today} → in the file ${inFile} ("${cells.slice(0, 160)}")`)
+    log(await visible(page.getByText(/Stock in the file is ignored unless you tick/)), '…and says the stock in the file is ignored unless the box is ticked')
+    let now = (await admin$(`/products/${before.id}`)).body?.data?.stock_quantity
+    log(now === today && !(await page.getByRole('button', { name: /Import now/ }).isVisible().catch(() => false)), `nothing else changes, so nothing to import; the stock stays ${now}`)
+    await axe(page, 'Import check with stock changes')
+
+    await box.check()
+    await page.getByRole('button', { name: /Check file/ }).click()
+    log(await visible(page.getByText(/will be set from the file/), 20000), 'with the box ticked the check says the stock will be set from the file')
+    await page.getByRole('button', { name: /Import now/ }).click()
+    log(await visible(page.getByText(/Import finished\./), 20000), '"Import finished."')
+    now = (await admin$(`/products/${before.id}`)).body?.data?.stock_quantity
+    log(now === inFile, `the API has the file's stock now (${now})`)
+    await page.context().close()
+  })
+
+  // ---------- R64: "Change status" alone can't mark an order paid ----------
+  await part('R64 mark paid needs Create invoices', async () => {
+    const roleName = `${STATUS_ROLE_PREFIX} ${run}`
+    const role = await admin$('/roles', { method: 'POST', body: { name: roleName, description: 'Phase 29 browser suite', permissions: ['orders.view', 'orders.edit'] } })
+    made.statusRoleId = role.body?.data?.id ?? null
+    const person = made.statusRoleId ? await admin$('/admins', { method: 'POST', body: { name: statusOnly.name, email: statusOnly.email, password: statusOnly.password, role_id: made.statusRoleId } }) : null
+    made.statusAdminId = person?.body?.data?.id ?? null
+    log(role.status === 201 && person?.status === 201, `a throwaway role with only View orders + Change status, and its admin (${role.status}, ${person?.status})`)
+    if (!made.statusAdminId) return
+    const order = await guestOrder(forOrders)
+    log(Boolean(order.number), `an unpaid throwaway order (${order.number ?? order.problem})`)
+    if (!order.number) return
+
+    const page = await adminPage(statusOnly)
+    await page.goto(`${BASE}/admin/orders/${order.number}`, { waitUntil: 'networkidle' })
+    await page.getByRole('heading', { name: `Order ${order.number}` }).waitFor()
+    log((await page.getByRole('button', { name: 'Invoice', exact: true }).count()) === 0, 'the order page offers no Invoice to this role')
+    const refused = await fromPage(page, `/api/admin/orders/${order.number}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: 'paid', notifyCustomer: false }) })
+    log(refused.status === 403, `"mark paid" through the sign-in service is refused (${refused.status} ${refused.body?.permission ?? refused.body?.message ?? ''})`)
+    const after = (await admin$(`/orders/${order.number}`)).body?.data
+    log(after?.payment_status === 'unpaid' && (after?.invoices ?? []).length === 0, `the order is still unpaid, without an invoice (${after?.payment_status})`)
+    await page.context().close()
+  })
+}
+
+/** A small CSV reader (quotes, doubled quotes, commas and line breaks inside quotes). */
+function parseCsv(text) {
+  const rows = []
+  let row = []
+  let cell = ''
+  let quoted = false
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (quoted) {
+      if (char === '"' && text[index + 1] === '"') {
+        cell += '"'
+        index++
+      } else if (char === '"') quoted = false
+      else cell += char
+    } else if (char === '"') quoted = true
+    else if (char === ',') {
+      row.push(cell)
+      cell = ''
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[index + 1] === '\n') index++
+      row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+    } else cell += char
+  }
+  if (cell !== '' || row.length > 0) rows.push([...row, cell])
+  return rows
+}
+/** Rows → CSV text, every cell quoted. */
+function toCsv(rows) {
+  return `${rows.map((cells) => cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n')}\n`
+}
+
 // ---------------------------------------------------------------- Cleanup
+/** Runs PHP in the backend (local development only): the R48 payment fields, which no endpoint sets. */
+function tinker(code) {
+  const result = spawnSync('php', ['artisan', 'tinker', `--execute=${code}`], { cwd: BACKEND, encoding: 'utf8', timeout: 60_000 })
+  if (result.status !== 0) throw new Error(`tinker failed: ${(result.stderr || result.stdout).trim().slice(0, 200)}`)
+  return result.stdout.trim()
+}
+/** Phase 29: closes a test return that is still open (a received one is closed, not refunded). */
+async function closeReturn(number) {
+  const status = (await admin$(`/returns/${number}`)).body?.data?.status
+  if (!status || ['closed', 'refunded', 'rejected'].includes(status)) return
+  if (status === 'requested') await admin$(`/returns/${number}`, { method: 'PATCH', body: { status: 'rejected', admin_note: 'Phase 29 browser suite clean-up', notify_customer: false } })
+  else await admin$(`/returns/${number}`, { method: 'PATCH', body: { status: 'closed', notify_customer: false } })
+}
 /** Moves an admin to the Viewer role (so a throwaway role can go) and deactivates it. */
 async function retireAdmin(id) {
   const viewer = (await rolesNow()).find((item) => item.name === 'Viewer')
@@ -507,6 +776,14 @@ async function cleanLeftovers() {
   // Phase 28: a throwaway viewer, and the test support phone (an interrupted run can't know the old one: emptied).
   for (const person of await listAll('/admins')) if (ours(person, [VIEWER_PREFIX]) && person.is_active !== false) await retireAdmin(person.id)
   if ((await admin$('/settings')).body?.data?.general?.support_phone === TEST_PHONE) await admin$('/settings', { method: 'PATCH', body: { general: { support_phone: null } } })
+  // Phase 29: the test SSLCommerz payment, the test guest's open returns and orders, the status-only admin and role.
+  tinker(PUT_BACK_PAYMENT)
+  for (const rma of (await admin$(`/returns?search=${encodeURIComponent(REFUND_GUEST_PREFIX)}&per_page=100`)).body?.data ?? []) await closeReturn(rma.number)
+  for (const order of (await admin$(`/orders?search=${encodeURIComponent(REFUND_GUEST_PREFIX)}&per_page=100`)).body?.data ?? []) {
+    if (order.status === 'pending_payment') await admin$('/orders/bulk', { method: 'POST', body: { numbers: [order.number], action: 'cancel', notify_customer: false } })
+  }
+  for (const person of await listAll('/admins')) if (ours(person, [STATUS_PREFIX]) && (person.is_active !== false || person.role?.name?.startsWith(STATUS_ROLE_PREFIX))) await retireAdmin(person.id)
+  for (const role of await rolesNow()) if (role.name.startsWith(STATUS_ROLE_PREFIX)) await admin$(`/roles/${role.id}`, { method: 'DELETE' })
 }
 
 async function cleanup() {
@@ -553,6 +830,31 @@ async function cleanup() {
     const answer = await admin$(`/products/${id}`, { method: 'PATCH', body: { gift_card_amounts: amounts, gift_card_min_amount: min, gift_card_max_amount: max } })
     if (answer.status !== 200) throw new Error(`PATCH products/${id} answered ${answer.status} ${JSON.stringify(answer.body?.errors ?? answer.body?.message ?? '')}`)
   })
+  // Phase 29.
+  await attempt('the SSLCommerz test payment', async () => {
+    if (made.providerOrder) tinker(PUT_BACK_PAYMENT)
+  })
+  await attempt('the returns', async () => {
+    for (const number of made.returns) await closeReturn(number)
+  })
+  await attempt('the phase 29 orders', async () => {
+    for (const number of made.orders) {
+      const status = (await admin$(`/orders/${number}`)).body?.data?.status
+      if (status === 'pending_payment' || status === 'processing') await admin$('/orders/bulk', { method: 'POST', body: { numbers: [number], action: 'cancel', notify_customer: false } })
+    }
+  })
+  await attempt('the stock', async () => {
+    for (const { id, stock } of made.stock) {
+      const answer = await admin$(`/products/${id}`, { method: 'PATCH', body: { stock_quantity: stock } })
+      if (answer.status !== 200) throw new Error(`PATCH products/${id} answered ${answer.status}`)
+    }
+  })
+  await attempt('the status-only admin and role', async () => {
+    if (made.statusAdminId) await retireAdmin(made.statusAdminId)
+    if (!made.statusRoleId) return
+    const answer = await admin$(`/roles/${made.statusRoleId}`, { method: 'DELETE' })
+    if (![200, 204, 404].includes(answer.status)) throw new Error(`DELETE roles/${made.statusRoleId} answered ${answer.status} ${answer.body?.message ?? ''}`)
+  })
   await attempt('the role', async () => {
     if (!made.roleId) return
     const answer = await admin$(`/roles/${made.roleId}`, { method: 'DELETE' })
@@ -572,13 +874,33 @@ async function cleanup() {
   const amountsNow = made.giftCard ? ((await admin$(`/products/${made.giftCard.id}`)).body?.data?.gift_card?.amounts ?? []).map(Number) : []
   const amountsBack = !made.giftCard || JSON.stringify([...amountsNow].sort((a, b) => a - b)) === JSON.stringify([...made.giftCard.amounts].sort((a, b) => a - b))
   const giftProductGone = !made.giftCardProductId || (await admin$(`/products/${made.giftCardProductId}`)).status === 404
-  const allBack = giftProductGone && problems.length === 0 && productBack && orderStatus === 'cancelled' && customerGone && adminsOff && rolesLeft.length === 0 && phoneBack && amountsBack
+  // Phase 29.
+  const stockLeft = []
+  for (const { id, stock } of made.stock) {
+    const now = (await admin$(`/products/${id}`)).body?.data?.stock_quantity
+    if (now !== stock) stockLeft.push({ id, now, was: stock })
+  }
+  const providerLeft = made.providerOrder ? (await admin$(`/orders/${made.providerOrder}`)).body?.data?.payment?.provider ?? null : null
+  const openReturns = []
+  for (const number of made.returns) {
+    const status = (await admin$(`/returns/${number}`)).body?.data?.status
+    if (!['closed', 'refunded', 'rejected'].includes(status)) openReturns.push(`${number} ${status}`)
+  }
+  const openOrders = []
+  for (const number of made.orders) {
+    const status = (await admin$(`/orders/${number}`)).body?.data?.status
+    if (['pending_payment', 'processing'].includes(status)) openOrders.push(`${number} ${status}`)
+  }
+  const statusRoleLeft = made.statusRoleId ? (await rolesNow()).some((role) => role.id === made.statusRoleId) : false
+  const statusAdminOn = made.statusAdminId ? admins.find((item) => item.id === made.statusAdminId)?.is_active !== false : false
+  const phase29Back = stockLeft.length === 0 && providerLeft !== 'sslcommerz' && openReturns.length === 0 && openOrders.length === 0 && !statusRoleLeft && !statusAdminOn
+  const allBack = phase29Back && giftProductGone && problems.length === 0 && productBack && orderStatus === 'cancelled' && customerGone && adminsOff && rolesLeft.length === 0 && phoneBack && amountsBack
   log(
     allBack,
-    `cleanup: the product's name and stock as at the start, the order cancelled, the customer deleted, the admins deactivated, the role deleted, the support phone and gift card amounts as they were${
+    `cleanup: the product's name and stock as at the start, the order cancelled, the customer deleted, the admins deactivated, the role deleted, the support phone and gift card amounts as they were; phase 29: the test payment put back, returns closed, open orders cancelled, stock as at the start, the status-only admin deactivated and its role deleted${
       allBack
         ? ''
-        : ` — left: ${JSON.stringify({ problems, product: product && { name: product.name, stock: product.stock_quantity }, orderStatus, customerGone, adminsOff, rolesLeft, phoneNow, amountsNow })}`
+        : ` — left: ${JSON.stringify({ problems, product: product && { name: product.name, stock: product.stock_quantity }, orderStatus, customerGone, adminsOff, rolesLeft, phoneNow, amountsNow, stockLeft, providerLeft, openReturns, openOrders, statusRoleLeft, statusAdminOn })}`
     }`,
   )
 }

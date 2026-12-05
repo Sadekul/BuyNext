@@ -94,8 +94,13 @@ class ProductTransferController extends Controller
     }
 
     /**
-     * POST /api/admin/v1/products/import (multipart: file, dry_run = 1 by default)
-     * → { data: { dry_run, rows, created, updated, unchanged, errors: [{ row, column, message }] } }
+     * POST /api/admin/v1/products/import (multipart: file, dry_run = 1 by default, update_stock = 0 by default)
+     * → { data: { dry_run, update_stock, rows, created, updated, unchanged, errors: [{ row, column, message }], warnings,
+     *     stock_changes: [{ row, sku, name, from, to }] } }
+     * Phase 29 (R49): an exported file holds the stock of the moment it was
+     * exported, so an existing product's stock_quantity cell is only applied
+     * with update_stock; stock_changes lists every existing product whose
+     * cell differs from today's stock either way (new products take the cell).
      * A file that can't be read at all (too big, not UTF-8, no rows, too many rows) → 422 on `file`.
      */
     public function import(Request $request): JsonResponse
@@ -103,21 +108,25 @@ class ProductTransferController extends Controller
         $request->validate([
             'file' => ['required', 'file', 'max:'.self::MAX_KILOBYTES],
             'dry_run' => ['nullable', 'in:0,1,true,false'],
+            'update_stock' => ['nullable', 'in:0,1,true,false'],
         ], [
             'file.required' => 'Choose a CSV file.',
             'file.max' => 'The file can be at most 2 MB.',
             'dry_run.in' => 'dry_run must be true or false.',
+            'update_stock.in' => 'update_stock must be true or false.',
         ]);
         $dryRun = $request->has('dry_run') ? filter_var($request->input('dry_run'), FILTER_VALIDATE_BOOLEAN) : true;
+        $updateStock = filter_var($request->input('update_stock', false), FILTER_VALIDATE_BOOLEAN);
 
         [$header, $rows] = $this->read((string) file_get_contents($request->file('file')->getRealPath()));
 
         $errors = [];
         $warnings = []; // phase 11: unknown link SKUs (skipped)
         $plans = [];
+        $stockChanges = []; // phase 29 (R49)
         $columns = $this->columns($header, $errors);
         if ($errors === []) {
-            $plans = $this->plan($columns, $rows, $errors, $warnings);
+            $plans = $this->plan($columns, $rows, $errors, $warnings, $updateStock, $stockChanges);
         }
 
         $counts = ['created' => 0, 'updated' => 0, 'unchanged' => 0];
@@ -146,10 +155,12 @@ class ProductTransferController extends Controller
 
         return response()->json(['data' => [
             'dry_run' => $dryRun,
+            'update_stock' => $updateStock,
             'rows' => count($rows),
             ...$counts,
             'errors' => $errors,
             'warnings' => $warnings,
+            'stock_changes' => $stockChanges,
         ]]);
     }
 
@@ -227,7 +238,7 @@ class ProductTransferController extends Controller
     }
 
     /** Checks every row; returns one plan per row (create, update, or unchanged). */
-    private function plan(array $columns, array $rows, array &$errors, array &$warnings = []): array
+    private function plan(array $columns, array $rows, array &$errors, array &$warnings = [], bool $updateStock = false, array &$stockChanges = []): array
     {
         $categories = Category::pluck('id', 'slug');
         $skus = array_filter(array_map(fn ($cells) => trim((string) ($cells[$columns['sku']] ?? '')), $rows));
@@ -318,13 +329,21 @@ class ProductTransferController extends Controller
             }
 
             $stock = $cell('stock_quantity');
+            $stockChange = null;
             if ($stock !== null) {
                 if (! preg_match('/^\d{1,6}$/', $stock) || (int) $stock > 100000) {
                     $error('stock_quantity', 'The stock must be a whole number from 0 to 100,000.');
-                } elseif ($product?->has_variants && (int) $stock !== $product->stock_quantity) {
-                    $error('stock_quantity', 'This product has variants: set the stock of each variant in the admin.');
-                } else {
-                    $fields['stock_quantity'] = (int) $stock;
+                } elseif ($product === null) {
+                    $fields['stock_quantity'] = (int) $stock; // a new product takes the cell
+                } elseif ((int) $stock !== $product->stock_quantity) {
+                    // Phase 29 (R49): an existing product's different cell is listed either way, and applied (and checked) only
+                    // with update_stock; without it the product keeps today's stock.
+                    $stockChange = ['row' => $row, 'sku' => $sku, 'name' => $product->name, 'from' => $product->stock_quantity, 'to' => (int) $stock];
+                    if ($updateStock) {
+                        $product->has_variants
+                            ? $error('stock_quantity', 'This product has variants: set the stock of each variant in the admin.')
+                            : $fields['stock_quantity'] = (int) $stock;
+                    }
                 }
             }
 
@@ -411,6 +430,9 @@ class ProductTransferController extends Controller
 
             if (count($errors) > $errorCount) {
                 continue;
+            }
+            if ($stockChange !== null) {
+                $stockChanges[] = $stockChange;
             }
 
             if ($creating) {

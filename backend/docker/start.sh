@@ -25,6 +25,8 @@ esac
 # --- Step 1 (as root): fix permissions, then become www-data -----------------
 # Railway mounts volumes owned by root, so www-data couldn't save photos.
 # Only files with the wrong owner are changed, so this stays quick.
+# The volume is mounted at storage/app (phase 29): a new one is empty, so the
+# public (product photos) and private (review photos) folders are made here.
 if [ "$(id -u)" = "0" ]; then
     mkdir -p storage/app/public storage/app/private storage/framework/cache/data \
         storage/framework/sessions storage/framework/views storage/logs bootstrap/cache

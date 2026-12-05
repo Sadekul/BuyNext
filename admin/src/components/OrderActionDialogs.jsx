@@ -6,7 +6,7 @@ import Field from './Field'
 import FormDialog from './FormDialog'
 import { ErrorState, Loading } from './States'
 import { formatMoney, storeCode } from '../utils/format'
-import { CARRIERS, paidThroughProvider } from '../utils/orders'
+import { CARRIERS, heldAdvance, paidThroughProvider } from '../utils/orders'
 // Phase 11 §4: refunds settle reward points first, then the gift card, then the payment method.
 import { formatPoints, refundSplit } from '../utils/rewards'
 // Phase 14 §4: unconfirmed cash on delivery orders ship only with a reason; the cash collected on delivery.
@@ -48,11 +48,15 @@ function NoteAndEmail({ note, setNote, notify, setNotify, error, emailLabel = 'E
 export function InvoiceDialog({ order, onDone, onCancel }) {
   const [note, setNote] = useState('')
   const [notify, setNotify] = useState(true)
+  // Phase 29 (R41): approving a cash on delivery advance held for the risk check records the advance only.
+  const advance = heldAdvance(order)
+  const rest = advance === null ? 0 : amountToCollect(order)
   const create = useMutation({
     mutationFn: () => createInvoice(order.number, { note: note.trim() || undefined, notifyCustomer: notify }),
     onSuccess: ({ invoice }) => {
       const moved = order.status === 'pending_payment' ? ' The order is now processing.' : ''
-      onDone(`Invoice ${invoice.number} created: payment of ${formatMoney(invoice.amount, order.currency)} recorded.${moved}${notify ? ' The customer was emailed.' : ''}`)
+      const what = advance === null ? 'payment' : 'advance'
+      onDone(`Invoice ${invoice.number} created: ${what} of ${formatMoney(invoice.amount, order.currency)} recorded.${moved}${notify ? ' The customer was emailed.' : ''}`)
     },
   })
   return (
@@ -60,8 +64,12 @@ export function InvoiceDialog({ order, onDone, onCancel }) {
       isOpen
       title={`Invoice order ${order.number}`}
       description={
-        // Phase 12 §3: SSLCommerz (bKash, Nagad, cards) records its payments too.
-        order.payment?.canPay && order.payment.provider === 'sslcommerz'
+        advance !== null
+          ? `Records the advance of ${formatMoney(advance, order.currency)} that SSLCommerz took and held for the risk check (check it in SSLCommerz's panel first). ${
+              rest > 0 ? `The other ${formatMoney(rest, order.currency)} is still collected on delivery.` : 'Nothing is left to collect on delivery.'
+            }`
+          : // Phase 12 §3: SSLCommerz (bKash, Nagad, cards) records its payments too.
+            order.payment?.canPay && order.payment.provider === 'sslcommerz'
           ? `Records a payment of ${formatMoney(order.totals.total, order.currency)}, the order total. SSLCommerz payments (bKash, Nagad, cards) are recorded by themselves when SSLCommerz confirms them (use Check payment if one seems missing): invoice by hand only if the customer paid another way.`
           : order.payment?.canPay && order.payment.provider === 'paypal'
           ? `Records a payment of ${formatMoney(order.totals.total, order.currency)}, the order total. PayPal payments are recorded by themselves when PayPal confirms them: invoice by hand only if the customer paid another way.`

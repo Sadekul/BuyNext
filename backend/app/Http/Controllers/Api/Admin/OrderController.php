@@ -143,8 +143,19 @@ class OrderController extends Controller
             'payment_status.in' => 'An order can only be marked paid.',
         ]);
 
-        if (! Order::where('number', strtoupper($number))->exists()) {
+        $current = Order::where('number', strtoupper($number))->value('status');
+        if ($current === null) {
             return $this->notFound();
+        }
+        // Phase 29 (R64): the shortcuts record payments and shipments, so they need the same permissions as the real endpoints.
+        $needs = array_filter([
+            (($data['payment_status'] ?? null) === 'paid' || isset($data['collected_amount'])) ? 'invoices.create' : null,
+            ($data['status'] ?? null) === 'shipped' && $current !== 'shipped' ? 'shipments.create' : null,
+        ]);
+        foreach ($needs as $permission) {
+            if (! $request->user()->hasPermission($permission)) {
+                return response()->json(['message' => 'Your role doesn\'t allow this.', 'code' => 'permission_denied', 'permission' => $permission], 403);
+            }
         }
         $notify = $data['notify_customer'] ?? true;
         $note = $data['note'] ?? null;

@@ -452,6 +452,8 @@ describe('returns', () => {
   it('refunds a received return through the credit memo dialog, pre-filled', async () => {
     const fetchMock = start(OWNER, '/returns/RMA-100001', {
       'GET /api/admin/returns/RMA-100001': { body: { ...RMA, status: 'received', restocked: true, allowedTransitions: ['closed'], canRefund: true } },
+      // Phase 29 (R48): the page loads the whole order for the refund dialog.
+      'GET /api/admin/orders/BN-100001': { body: { number: 'BN-100001', currency: 'USD', status: 'delivered', paymentStatus: 'paid', paymentMethod: 'card', payment: null, live: true } },
       'GET /api/admin/orders/BN-100001/refundable': {
         body: { items: [{ orderItemId: 31, name: 'Mascara', sku: 'BEA-1', ordered: 2, refunded: 0, refundable: 2, unitRefund: 8.94 }, { orderItemId: 32, name: 'Lipstick', sku: 'BEA-2', ordered: 1, refunded: 0, refundable: 1, unitRefund: 5 }], shippingRefundable: 4.99, maxTotal: 27.87 },
       },

@@ -10,7 +10,7 @@ import PageHeader from '../components/PageHeader'
 import StatusBadge from '../components/StatusBadge'
 import { ErrorState, Loading } from '../components/States'
 import { formatCount, formatDate, formatDateTime, formatMoney, fullName, storeCode } from '../utils/format'
-import { PAYMENT_METHODS, onlyAdvancePaid, orderActions, orderSource, orderStatus, paymentStatus, providerName, returnStatus } from '../utils/orders'
+import { PAYMENT_METHODS, heldAdvance, onlyAdvancePaid, orderActions, orderSource, orderStatus, paymentStatus, providerName, returnStatus } from '../utils/orders'
 // Phase 10 §2 and §5: PDFs of the documents, gift card lines.
 import { creditMemoPdfUrl, invoicePdfUrl } from '../api/phase10'
 import { PdfLink } from './SalesDocumentsPages'
@@ -336,7 +336,8 @@ function LiveOrderDetailPage() {
   const actions = {
     invoice: possible.invoice && can('invoices.create'),
     ship: possible.ship && can('shipments.create'),
-    deliver: possible.deliver && can('orders.edit'),
+    // Phase 29 (R64): a cash on delivery order with cash to collect is delivered with the cash recorded, which also needs invoices.create.
+    deliver: possible.deliver && can('orders.edit') && (!(isCod(data) && amountToCollect(data) > 0) || can('invoices.create')),
     refund: possible.refund && can('credit_memos.create'),
     cancel: possible.cancel && can('orders.edit'),
     // Phase 6: a return for the customer, once something was shipped.
@@ -629,7 +630,14 @@ function LiveOrderDetailPage() {
                   )}
                 </div>
                 {data.status === 'pending_payment' &&
-                  (data.paymentStatus === 'review' ? (
+                  (data.paymentStatus === 'review' && heldAdvance(data) !== null ? (
+                    // Phase 29 (R41): the held payment is a cash on delivery advance: approving it records the advance only.
+                    <p className="field__hint">
+                      SSLCommerz took the advance but flagged it as risky, so the order is on hold. Check it in SSLCommerz's panel: Invoice records the advance of{' '}
+                      {formatMoney(heldAdvance(data), data.currency)} and the order moves to Processing; the rest is still collected on delivery. Cancel order stops it (then refund the
+                      customer in SSLCommerz's panel).
+                    </p>
+                  ) : data.paymentStatus === 'review' ? (
                     // Phase 12 §3: SSLCommerz took the money but flagged it (risk level 1).
                     <p className="field__hint">
                       SSLCommerz took this payment but flagged it as risky, so the order is on hold. Check it in SSLCommerz's panel: Invoice accepts it and the order moves to

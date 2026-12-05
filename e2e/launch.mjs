@@ -29,6 +29,7 @@ import {
   SHOPPER_2,
   adminSignIn,
   watchPlaceOrder,
+  clickPlaceOrder,
   axeViolations,
   fillEmptyAddress,
   latestCode,
@@ -240,7 +241,7 @@ async function checkoutCod(page, email) {
   await page.getByRole('radio', { name: /Cash on delivery/ }).check()
   const watch = watchPlaceOrder(page)
   const label = await placeOrder.innerText().catch(() => '?')
-  await placeOrder.click()
+  await clickPlaceOrder(page, placeOrder, watch)
   await page.waitForURL(/\/order-confirmation\/BN-/, { timeout: 30000 }).catch(() => {})
   const number = /\/order-confirmation\/(BN-\d+)/.exec(page.url())?.[1] ?? null
   if (number) made.orders.push(number)

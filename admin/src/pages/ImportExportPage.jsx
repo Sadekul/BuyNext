@@ -17,7 +17,8 @@ const CSV_COLUMNS = [
   ['brand', ''],
   ['price', 'Required for new products, e.g. 19.99'],
   ['discount_percent', '0 to 90'],
-  ['stock_quantity', 'Whole units'],
+  // Phase 29 (R49): an export's stock is that morning's; importing it must not undo the day's sales.
+  ['stock_quantity', 'Whole units. New products take it; existing products only with “Also update stock levels”.'],
   ['status', 'active, draft, or archived (new products: draft)'],
   ['description', ''],
   ['tags', 'Separated by |'],
@@ -106,13 +107,15 @@ function ImportPanel() {
   const [fileError, setFileError] = useState(null)
   const [report, setReport] = useState(null) // the last answer: a dry run or the import itself
   const [error, setError] = useState(null)
+  // Phase 29 (R49): off by default, so the stock in an older export never undoes today's sales.
+  const [updateStock, setUpdateStock] = useState(false)
 
   useEffect(() => {
     if (report || error) resultRef.current?.focus()
   }, [report, error])
 
   const run = useMutation({
-    mutationFn: ({ dryRun }) => importProducts(file, { dryRun }),
+    mutationFn: ({ dryRun }) => importProducts(file, { dryRun, updateStock }),
     onSuccess: (result) => {
       setError(null)
       setReport(result)
@@ -140,6 +143,13 @@ function ImportPanel() {
     else setFileError(null)
   }
 
+  // A check made without (or with) the stock no longer says what "Import now" would do: check again.
+  function chooseUpdateStock(event) {
+    setUpdateStock(event.target.checked)
+    setReport(null)
+    setError(null)
+  }
+
   function check(event) {
     event.preventDefault()
     if (!file) return setFileError('Choose a CSV file first.')
@@ -150,6 +160,9 @@ function ImportPanel() {
   const errors = report?.errors ?? []
   // Phase 11: notes that don't stop the import (e.g. an unknown SKU in a related-products column, which is skipped).
   const warnings = report?.warnings ?? []
+  // Phase 29 (R49): existing products whose stock in the file differs from today's.
+  const stockChanges = report?.stockChanges ?? []
+  const stockApplied = report?.updateStock ?? updateStock
   const canImport = report?.dryRun && errors.length === 0 && report.created + report.updated > 0
   return (
     <section className="panel form panel--padded" aria-labelledby="import-title">
@@ -202,6 +215,14 @@ function ImportPanel() {
             </span>
           )}
         </div>
+        <label className="checkbox">
+          <input type="checkbox" checked={updateStock} aria-describedby={`${inputId}-stock-hint`} onChange={chooseUpdateStock} />
+          Also update stock levels
+        </label>
+        <p id={`${inputId}-stock-hint`} className="field__hint">
+          Off: existing products keep today's stock, whatever the file says (an exported file still has the stock from when it was downloaded). New products always take the
+          stock in the file.
+        </p>
         <div className="form__actions">
           <button type="submit" className="btn btn--outline" disabled={run.isPending}>
             <LuFileCheck aria-hidden="true" /> {run.isPending && run.variables?.dryRun ? 'Checking…' : 'Check file'}
@@ -258,6 +279,49 @@ function ImportPanel() {
                   <td className="num">{entry.row ?? '—'}</td>
                   <td>{entry.column ? <code>{entry.column}</code> : '—'}</td>
                   <td>{entry.message}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {stockChanges.length > 0 && (
+        <div className="table-wrap">
+          <p className="field__hint">
+            {stockApplied
+              ? report.dryRun
+                ? 'The stock levels below will be set from the file.'
+                : 'The stock levels below were set from the file.'
+              : 'Stock in the file is ignored unless you tick “Also update stock levels”: these products keep today’s stock.'}
+          </p>
+          <table className="table">
+            <caption>Stock changes in the file</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="num">
+                  Row
+                </th>
+                <th scope="col">SKU</th>
+                <th scope="col">Name</th>
+                <th scope="col" className="num">
+                  Today
+                </th>
+                <th scope="col" className="num">
+                  In the file
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {stockChanges.map((entry, index) => (
+                <tr key={`${entry.row}-${entry.sku}-${index}`}>
+                  <td className="num">{entry.row ?? '—'}</td>
+                  <td>
+                    <code>{entry.sku}</code>
+                  </td>
+                  <td>{entry.name}</td>
+                  <td className="num">{entry.from === null || entry.from === undefined ? '—' : formatCount(entry.from)}</td>
+                  <td className="num">{entry.to === null || entry.to === undefined ? '—' : formatCount(entry.to)}</td>
                 </tr>
               ))}
             </tbody>

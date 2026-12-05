@@ -9,8 +9,10 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Review;
 use App\Models\RewardTransaction;
+use App\Support\Currency;
 use App\Support\Locale;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -200,7 +202,13 @@ class RewardPoints
         $order->loadMissing('items');
         $lines = $order->items->reject(fn (OrderItem $item) => $item->isGiftCard())->sum(fn (OrderItem $item) => Pricing::toCents($item->line_total));
         $eligible = $lines - Pricing::toCents($order->discount_total) - Pricing::toCents($order->reward_points_amount ?? 0);
-        $points = $this->pointsEarnedBy($eligible);
+        // Phase 29 (R44): the earn rate is per unit of the store currency: an order placed in an older one (paid after the
+        // switch) is converted at the switch's rate first. Without a recorded rate nothing is guessed: no points (logged).
+        $converted = Currency::convertAtSwitchRate(max(0, $eligible), $order->currencyCode(), Currency::store());
+        if ($converted === null) {
+            Log::warning('Reward points not earned: no exchange rate recorded.', ['order' => $order->number, 'from' => $order->currencyCode(), 'to' => Currency::store()]);
+        }
+        $points = $this->pointsEarnedBy($converted ?? 0);
         if ($points > 0) {
             $this->change($order->customer_id, $points, 'earn', "Earned with order {$order->number}.", ['order_id' => $order->id],
                 uniqueKey: "earn:order:{$order->id}");

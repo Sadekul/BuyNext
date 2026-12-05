@@ -627,6 +627,31 @@ Problems found while checking, and what was done:
 
 Checks: backend 826 (19 new; Pint clean); frontend 1,325 unit tests (24 new); admin 360 (9 new); browser checks on the dev server 2,614 passed (+2 courier timing failures, fixed and passed alone), on the production build 2,609 passed, 0 failed.
 
+## Phase 29 (money and data-loss bug fixes, README B35) — 2026-12-04
+
+Asked by the owner ("resolve all of those step by step"): group 1 of [REVIEW_2026-12-04.md](REVIEW_2026-12-04.md); contract: [backend/PHASE29_CONTRACT.md](backend/PHASE29_CONTRACT.md). Two agents: builder A (backend and the Railway docs), builder B (admin, sign-in service and the `bugfixes` browser suite). Every fix began with a test that failed (builder A also ran its 22 new tests against the old code: 18 failed, the other 4 guard behaviour that must not change).
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| R41 | High | Approving a "risky" cash on delivery advance with *Invoice* booked the whole order as paid, so the courier would collect nothing | One check in `OrderDocuments::invoice()` (used by the invoice endpoint, bulk invoice and "mark paid"): a held advance records only the advance; the rest stays to collect. The hold note, the admin notification and the admin's Invoice dialog say so |
+| R48 | High | *Refund this return* told staff to pay the money back by hand even when SSLCommerz, Stripe or PayPal refunds it (risk of paying twice) | The return page loads the whole order before opening the refund dialog (button waits while it loads; an error with *Try again* if it fails) |
+| R54 | High (once deployed) | On Railway, review photos were lost at every redeploy (the volume covered only product photos) | The volume is mounted at `storage/app` (product photos, review photos, local backups); Railway, deployment and backend docs updated; the start script already makes the folders |
+| R42 | Medium | After the switch to taka, a refund onto a spent gift card went back in dollars | The switch converts every card, spent ones too (with a note); a card still in dollars is converted at the recorded rate before any credit; with no recorded rate, the refund is refused with a clear message |
+| R43 | Medium | A cash on delivery order whose advance covered everything left never became paid (no points, bought gift cards not issued, only the advance refundable) | When nothing is left to collect, the rest (gift card and points part) is invoiced too, so the order becomes paid the normal way |
+| R49 | Medium | Importing a product CSV put back the stock from when it was exported | Stock of existing products is only applied with *Also update stock levels* (off by default); the check lists the stock differences |
+| R64 | Medium | A role with only "change order status" could record payments and shipments | The status change needs *Create invoices* for payments and *Create shipments* for shipping (403 otherwise); the admin hides *Mark as delivered* on cash on delivery orders with cash to collect for such roles |
+| R44 | Low–Medium | Dollar orders paid after the switch: gift cards issued as ৳ for the dollar number, points about 110× too low | Both converted at the switch's recorded rate (`Currency::convertAtSwitchRate`); with no rate, no card (staff are told) and no points (logged) |
+
+Problems found while checking, and what was done:
+
+- **`sms`: a guest cash on delivery order wasn't placed, twice in the full dev run** (no request sent, no message shown; 5 failures, the other 3 depend on those orders). 95 / 95 when run alone. The same thing happened once each in phase 28's runs. The likely cause: Place order is clicked while the order summary grows after *Cash on delivery* is chosen (the fee and advance lines appear), so the click lands beside the moving button. A shopper would click again; the suites now do the same through `clickPlaceOrder()` in `e2e/lib.mjs` (`sms` and `launch`): once, and only if nothing was sent in 5 seconds, so it can never place two orders. It prints a `NOTE` with the button and any invalid fields if it happens again, to confirm the cause.
+- **Stopping a full run skips its last step, putting back stock used by test orders.** After the production run was stopped, four products were short by the units their test orders took (iPhone X 1, Essence Mascara 2, Eyeshadow Palette 1, Grater Black 1: worked out from the run's orders that were never cancelled, minus returns that restocked, and checked against which suites put stock back themselves). They were put back by hand before the last suites ran.
+- **One admin unit test (the audit log in `Phase4.test.jsx`) failed once** while the backend suite was running at the same time; it passed alone and in the next full admin run. Not touched by this phase.
+- **Choices the builders made:** every converted gift card gets a note, even at 0; taking money off a card still in dollars works in its own currency (adding is refused without a rate); the import's stock list shows only rows that pass their other checks; a fully covered advance order has two invoices (the advance, then the gift card and points part).
+- **No new Bangla words:** all new wording is in the admin, which stays English.
+
+Checks: backend 848 (22 new; Pint clean); frontend 1,326 unit tests (1 new proxy test); admin 374 (14 new); browser checks on the dev server 2,602 passed (+5 `sms` failures above; 95 / 95 alone after the fix), on the production build 2,631 passed, 0 failed (32 suites; `laravel` runs only on dev). The production run was stopped for the night after 28 suites (2,489 passed); the next day `security` (cut off when stopped), `bugfixes`, `motion` and `admin` were run with the same stock put-back (142 passed).
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

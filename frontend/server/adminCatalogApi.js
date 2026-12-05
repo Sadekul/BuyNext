@@ -38,7 +38,7 @@ import { checkBangla, optionBangla } from './adminPhase13Api.js'
  *          action: enable | disable | archive | delete | set_category (value: category id)
  *                  | adjust_price (value: { mode: percent | fixed, amount }) | set_stock (value: units)
  *   GET    /api/admin/products/export.csv?q&category&status → the CSV file, with the API's Content-Type and Content-Disposition
- *   POST   /api/admin/products/import?dryRun=true|false  multipart file (CSV, ≤ 2 MB)
+ *   POST   /api/admin/products/import?dryRun=true|false&updateStock=true|false  multipart file (CSV, ≤ 2 MB)
  *                                                    → { dryRun, rows, created, updated, unchanged, errors: [{ row, column, message }] }
  *   GET    /api/admin/reviews?status&productId&rating&q&hasPhotos&edited&limit&skip → { reviews, total, counts: { pending, approved, rejected }, limit, skip }
  *          review: { id, productId, productName, productSku, productThumbnail, authorName, authorEmail, rating, title, comment,
@@ -357,7 +357,9 @@ export const CATALOG_ROUTES = {
     if (sent.response) return sent.response
     // A dry run unless the admin says "import now" (dryRun=false).
     const dryRun = ctx.url.searchParams.get('dryRun') !== 'false'
-    return fromLaravel(await laravelCatalogData.importProducts(ctx.token, { dryRun, ...sent.upload }, ctx.request))
+    // Phase 29 (R49): existing products' stock changes only when the admin ticks "Also update stock levels".
+    const updateStock = ctx.url.searchParams.get('updateStock') === 'true'
+    return fromLaravel(await laravelCatalogData.importProducts(ctx.token, { dryRun, updateStock, ...sent.upload }, ctx.request))
   }),
 
   'GET reviews': live(async (ctx) => {

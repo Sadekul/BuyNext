@@ -20,6 +20,7 @@ import { banglaOf, optionNameBangla, optionValueBangla, toOptionBody, withBangla
 const money = (value) => (value === null || value === undefined || value === '' ? null : Number(value))
 const text = (value) => (typeof value === 'string' ? value : '')
 const list = (value) => (Array.isArray(value) ? value : [])
+const whole = (value) => (value !== null && value !== '' && typeof value !== 'boolean' && Number.isInteger(Number(value)) ? Number(value) : null)
 
 // Laravel field names → the admin forms' names (anything else: camelCase path).
 const FIELD_NAMES = {
@@ -231,6 +232,11 @@ export function importReport(raw) {
     unchanged: raw?.unchanged ?? 0,
     errors: list(raw?.errors).map((entry) => ({ row: entry.row ?? null, column: entry.column ?? null, message: text(entry.message) })),
     warnings: list(raw?.warnings).map((entry) => ({ row: entry.row ?? null, column: entry.column ?? null, message: text(entry.message) })),
+    // Phase 29 (R49): whether the stock cells were applied, and existing products whose stock in the file differs (old answers: absent).
+    ...(raw && typeof raw === 'object' && 'update_stock' in raw && { updateStock: raw.update_stock === true || raw.update_stock === 1 || raw.update_stock === '1' || raw.update_stock === 'true' }),
+    ...(Array.isArray(raw?.stock_changes) && {
+      stockChanges: raw.stock_changes.map((entry) => ({ row: whole(entry?.row), sku: text(entry?.sku), name: text(entry?.name), from: whole(entry?.from), to: whole(entry?.to) })),
+    }),
   }
 }
 
@@ -345,8 +351,9 @@ export const laravelCatalogData = {
     return answer(result, [200], (data) => ({ ...bulkResult(data?.data), live: true }))
   },
 
-  async importProducts(token, { dryRun, contentType, bytes }, request) {
-    const result = await laravelMultipart(`/api/admin/v1/products/import?dry_run=${dryRun ? 1 : 0}`, { token, request, contentType, bytes })
+  async importProducts(token, { dryRun, updateStock = false, contentType, bytes }, request) {
+    // Phase 29 (R49): update_stock is off unless sent (the API's default), so it is only added when the admin ticked it.
+    const result = await laravelMultipart(`/api/admin/v1/products/import?dry_run=${dryRun ? 1 : 0}${updateStock ? '&update_stock=1' : ''}`, { token, request, contentType, bytes })
     if ([200, 201].includes(result.status)) return { ok: true, status: 200, data: { ...importReport(result.data?.data), live: true } }
     // Rows with errors may come back as a 422 with the report: keep it.
     const failure = refused(result)

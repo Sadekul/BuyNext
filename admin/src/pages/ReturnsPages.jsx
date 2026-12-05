@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LuArrowLeft, LuSearch } from 'react-icons/lu'
-import { adminKeys, getReturn, getReturns, updateReturn } from '../api/admin'
+import { adminKeys, getOrder, getReturn, getReturns, updateReturn } from '../api/admin'
 import { useAdminAuth } from '../auth/useAdminAuth'
 import Field from '../components/Field'
 import FormDialog from '../components/FormDialog'
@@ -132,6 +132,13 @@ export function ReturnDetailPage() {
   const { can } = useAdminAuth()
   const queryClient = useQueryClient()
   const rma = useQuery({ queryKey: adminKeys.return(number), queryFn: ({ signal }) => getReturn(number, { signal }) })
+  // Phase 29 (R48): the refund dialog needs the whole order (who took the payment, its currency, the gift card and points
+  // it used), so it is loaded as soon as the return can be refunded; the dialog opens only once it is here.
+  const rmaData = rma.data
+  const refundable = Boolean(
+    rmaData && can('credit_memos.create') && (rmaData.allowedTransitions ? rmaData.canRefund : rmaData.status === 'received') && rmaData.orderNumber,
+  )
+  const order = useQuery({ queryKey: adminKeys.order(rmaData?.orderNumber ?? ''), queryFn: ({ signal }) => getOrder(rmaData.orderNumber, { signal }), enabled: refundable })
   const [dialog, setDialog] = useState(null) // a status, or 'refund'
   const [notice, setNotice] = useState(null)
   const noticeRef = useRef(null)
@@ -147,7 +154,6 @@ export function ReturnDetailPage() {
   const data = rma.data
   // The server says which moves are allowed from here; a received return is refunded with a credit memo (which sets it to refunded).
   const moves = can('returns.manage') ? (data.allowedTransitions ?? RETURN_MOVES[data.status] ?? []).filter((move) => MOVE_LABELS[move]) : []
-  const refundable = can('credit_memos.create') && (data.allowedTransitions ? data.canRefund : data.status === 'received') && data.orderNumber
   function open(name, event) {
     openerRef.current = event.currentTarget
     setNotice(null)
@@ -234,13 +240,14 @@ export function ReturnDetailPage() {
                     {MOVE_LABELS[move]}
                   </button>
                 ))}
-                {refundable && (
-                  <button type="button" className="btn btn--outline" onClick={(event) => open('refund', event)}>
-                    Refund this return
+                {refundable && !order.error && (
+                  <button type="button" className="btn btn--outline" disabled={!order.data} onClick={(event) => open('refund', event)}>
+                    {order.data ? 'Refund this return' : 'Loading the order…'}
                   </button>
                 )}
               </div>
             )}
+            {refundable && order.error && <ErrorState error={order.error} onRetry={order.refetch} />}
             {data.creditMemoNumber && (
               <p>
                 Refunded with <Link to={`/credit-memos/${data.creditMemoNumber}`}>{data.creditMemoNumber}</Link>.
@@ -314,7 +321,7 @@ export function ReturnDetailPage() {
       </div>
 
       {dialog && dialog !== 'refund' && <ReturnStatusDialog rma={data} status={dialog} onDone={(text) => done(text)} onCancel={cancel} />}
-      {dialog === 'refund' && <RefundDialog order={{ number: data.orderNumber }} prefill={prefill} onDone={done} onCancel={cancel} />}
+      {dialog === 'refund' && order.data && <RefundDialog order={order.data} prefill={prefill} onDone={done} onCancel={cancel} />}
     </>
   )
 }

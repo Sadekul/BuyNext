@@ -293,9 +293,11 @@ class ConvertCurrency extends Command
         }
         $counts['settings'] = count($values);
 
-        // Unused gift card balances: converted to the cent (never rounded away), with a transaction note.
+        // Gift card balances: converted to the cent (never rounded away), with a transaction note.
+        // Phase 29 (R42): every card in the old currency, also spent ones (0 stays 0): a refund onto a spent card
+        // must land in the new currency, or the card could never be used again. Every converted card gets the note.
         $counts['gift_cards'] = 0;
-        foreach (DB::table('gift_cards')->where('currency', $from)->where('balance', '>', 0)->orderBy('id')
+        foreach (DB::table('gift_cards')->where('currency', $from)->orderBy('id')
             ->get(['id', 'last4', 'balance', 'initial_balance']) as $row) {
             $balance = $this->money($row->balance, 1);
             DB::table('gift_cards')->where('id', $row->id)->update([

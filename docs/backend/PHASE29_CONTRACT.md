@@ -1,6 +1,6 @@
 # Phase 29 contract: money and data-loss bugs (R41, R42, R43, R44, R48, R49, R54, R64)
 
-**Status: planned (2026-12-04).** Asked by the owner ("resolve all of those step by step"). Group 1 of [docs/REVIEW_2026-12-04.md](../REVIEW_2026-12-04.md#suggested-order): everything that loses money or data, to be fixed before the store switches to taka or goes online. Phase 30 does the security and test-safety bugs, phase 31 the rest.
+**Status: built (2026-12-04).** Asked by the owner ("resolve all of those step by step"). Group 1 of [docs/REVIEW_2026-12-04.md](../REVIEW_2026-12-04.md#suggested-order): everything that loses money or data, to be fixed before the store switches to taka or goes online. Phase 30 does the security and test-safety bugs, phase 31 the rest.
 
 ## Ground rules (every builder)
 

@@ -174,11 +174,15 @@ export function productsCsvUrl({ q, category, status } = {}) {
   const query = new URLSearchParams(Object.entries({ q, category, status }).filter(([, value]) => value))
   return `/api/admin/products/export.csv${query.size > 0 ? `?${query}` : ''}`
 }
-/** Checks (dryRun) or imports a CSV → { dryRun, rows, created, updated, unchanged, errors: [{ row, column, message }] }. */
-export function importProducts(file, { dryRun }) {
+/**
+ * Checks (dryRun) or imports a CSV → { dryRun, rows, created, updated, unchanged, errors: [{ row, column, message }] }.
+ * Phase 29 (R49): existing products' stock_quantity is applied only with updateStock; the answer adds
+ * updateStock and stockChanges: [{ row, sku, name, from, to }] (existing products whose cell differs from today's stock).
+ */
+export function importProducts(file, { dryRun, updateStock = false }) {
   const form = new FormData()
   form.append('file', file)
-  return api.post(`/api/admin/products/import?dryRun=${dryRun ? 'true' : 'false'}`, form, { timeout: UPLOAD_TIMEOUT })
+  return api.post(`/api/admin/products/import?dryRun=${dryRun ? 'true' : 'false'}&updateStock=${updateStock ? 'true' : 'false'}`, form, { timeout: UPLOAD_TIMEOUT })
 }
 
 /** reviews.view: ?status&productId&rating&q&hasPhotos&limit&skip → { reviews, total }. Phase 22: each review has photos: [{ id, hidden, width, height, sizeBytes, position, url }]. */

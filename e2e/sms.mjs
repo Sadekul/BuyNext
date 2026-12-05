@@ -48,6 +48,7 @@ import {
   visible,
   watchErrors,
   watchPlaceOrder,
+  clickPlaceOrder,
 } from "./lib.mjs";
 
 const report = reporter(
@@ -294,7 +295,7 @@ async function checkoutBangladesh(page, key, { add = true } = {}) {
   const button = page.getByRole("button", { name: /^Place order · / });
   await button.waitFor({ timeout: 20000 });
   const watch = watchPlaceOrder(page);
-  await button.click();
+  await clickPlaceOrder(page, button, watch);
   await page
     .waitForURL(/\/order-confirmation\/BN-/, { timeout: 45000 })
     .catch(async (error) => {

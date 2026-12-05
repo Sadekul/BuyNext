@@ -276,6 +276,7 @@ export function watchPlaceOrder(page) {
   page.on('response', onResponse)
   page.on('requestfailed', onFailed)
   return {
+    count: () => seen.length,
     describe: () =>
       seen.length === 0
         ? 'no Place order request was sent'
@@ -286,4 +287,27 @@ export function watchPlaceOrder(page) {
       page.off('requestfailed', onFailed)
     },
   }
+}
+
+/**
+ * Phase 29: clicks Place order (`button`, watched by `watch` from watchPlaceOrder). Twice in full runs (phase 28, phase 29)
+ * the click sent nothing and showed nothing: the order summary grows as the checkout re-prices after "Cash on delivery"
+ * is chosen, so the button can move under the pointer. A shopper would click again; so does this, once, and only when no
+ * Place order request was sent in 5 s (so it can never place two orders). It prints a NOTE with the button and the
+ * fields marked invalid, so a repeat shows whether it really was a lost click.
+ */
+export async function clickPlaceOrder(page, button, watch) {
+  await button.click()
+  for (let waited = 0; waited < 5000 && watch.count() === 0; waited += 250) await page.waitForTimeout(250)
+  if (watch.count() > 0 || !/\/checkout/.test(page.url())) return false
+  const state = await page
+    .evaluate(() => {
+      const place = [...document.querySelectorAll('button')].find((b) => /Place order|Checking prices/.test(b.textContent))
+      const invalid = [...document.querySelectorAll('[aria-invalid="true"]')].map((element) => element.name || element.id)
+      return `button "${place?.textContent.trim() ?? 'none'}"${place?.disabled ? ' (disabled)' : ''}; invalid fields: ${JSON.stringify(invalid)}`
+    })
+    .catch(() => 'unknown')
+  console.log(`NOTE  Place order sent nothing in 5 s (${state}): clicking once more`)
+  if (watch.count() === 0) await button.click({ timeout: 20000 }).catch(() => {})
+  return true
 }
