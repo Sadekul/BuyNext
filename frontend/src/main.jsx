@@ -1,6 +1,16 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
+// Phase 31 (R29): the fonts are bundled with the store (no request to an outside host, so a slow one can't blank the page).
+import '@fontsource/public-sans/latin-400.css'
+import '@fontsource/public-sans/latin-500.css'
+import '@fontsource/public-sans/latin-600.css'
+import '@fontsource/public-sans/latin-700.css'
+import '@fontsource/public-sans/latin-800.css'
+import '@fontsource/noto-sans-bengali/bengali-400.css'
+import '@fontsource/noto-sans-bengali/bengali-500.css'
+import '@fontsource/noto-sans-bengali/bengali-600.css'
+import '@fontsource/noto-sans-bengali/bengali-700.css'
 // Global styles first, so component stylesheets (imported by App) can override them.
 import './index.css'
 import App from './App.jsx'

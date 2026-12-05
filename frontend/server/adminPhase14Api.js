@@ -1,4 +1,4 @@
-import { json, readBody } from './http.js'
+import { json, readBody, withBom } from './http.js'
 import { failed } from './shop/adminSystem.js'
 import { adminOrderDetail } from './shop/admin.js'
 import { fieldName, laravelPhase14Data } from './shop/adminPhase14.js'
@@ -210,8 +210,8 @@ function pdfAnswer(file, fallbackName) {
 
 /** The courier CSV: UTF-8 with its byte order mark (reading the text drops it; Excel needs it for Bangla). */
 function csvAnswer(file) {
-  if (file.text === undefined) return json(failed(file, fieldName).body, file.status)
-  return new Response(file.text.startsWith('\uFEFF') ? file.text : `\uFEFF${file.text}`, {
+  if (file.stream === undefined) return json(failed(file, fieldName).body, file.status)
+  return new Response(withBom(file.stream), {
     status: 200,
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',

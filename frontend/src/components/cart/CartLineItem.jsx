@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { lineNotice } from '../../utils/cartNotice'
 import { LuTrash2 } from 'react-icons/lu'
 import QuantitySelector from '../product/QuantitySelector'
 import { ROUTES } from '../../constants/routes'
@@ -52,7 +53,7 @@ function CartLineItem({ item, onQuantityChange, onRemove, onNavigate, pricedLine
         {server?.priceLabel && <p className="cart-line__price-label">{server.priceLabel}</p>}
         {server?.groupDiscountPercent > 0 && <p className="cart-line__group">{t('line.groupDiscount', { percent: formatNumber(Number(server.groupDiscountPercent.toFixed(2))) })}</p>}
         {/* Announced through the page's summary live region, not individually. */}
-        {item.notice && <p className="cart-line__notice">{item.notice}</p>}
+        {lineNotice(item) && <p className="cart-line__notice">{lineNotice(item)}</p>}
 
         <div className="cart-line__controls">
           {!item.isUnavailable && (

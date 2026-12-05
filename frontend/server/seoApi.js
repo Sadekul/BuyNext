@@ -48,7 +48,7 @@ export function demoSitemap(origin) {
 
 async function sitemap(request) {
   if (!usesLaravel()) return text(demoSitemap(originOf(request)), 200, XML, SITEMAP_CACHE, request)
-  const result = await laravelFile('/api/v1/sitemap.xml', { request })
+  const result = await laravelFile('/api/v1/sitemap.xml', { request, asText: true })
   // Only an XML sitemap is passed on; anything else (an error page, JSON) is not.
   if (result.status !== 200 || typeof result.text !== 'string' || !/^\s*<\?xml[\s\S]*<urlset[\s>]/.test(result.text.slice(0, 500))) {
     return text('The sitemap is not available right now.\n', result.status >= 400 && result.status !== 404 ? 502 : 503, 'text/plain; charset=utf-8', 'no-store', request)

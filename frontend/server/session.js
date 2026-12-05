@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { json } from './http.js'
 import { serverMessage } from './i18n.js'
 
@@ -71,3 +72,32 @@ export const clearedCookies = (kind = CUSTOMER) => [
 
 // Phase 13: in the shopper's language when the request is given (server/i18n.js).
 export const notSignedIn = (request) => json({ message: serverMessage(request, 'signIn') }, 401)
+
+/*
+ * Phase 31 (R37): two tabs renewing at the same moment.
+ * Both send the same refresh cookie. The API swaps it for a new pair, so the slower request can be
+ * refused ("invalid refresh token") although the browser already holds the new cookies from the first
+ * answer. A refusal must then NOT delete the cookies, or it signs the first tab out too.
+ * The rule: a refused renewal clears the cookies only when the refresh token it sent is NOT one this
+ * service just swapped (within RENEWED_WINDOW_MS). A token that was just swapped means another request
+ * already renewed the session, so the browser's jar is current. The memory is per running service
+ * (a serverless host with several instances may not share it: the API's own 30-second grace covers that
+ * case). Only a hash of the token is kept.
+ */
+const RENEWED_WINDOW_MS = 30_000
+const recentlyRenewed = new Map()
+
+const fingerprint = (token) => createHash('sha256').update(String(token)).digest('hex')
+
+/** Call after a renewal succeeded with `refreshToken` (the one that was sent). */
+export function noteRenewed(refreshToken) {
+  const now = Date.now()
+  for (const [key, until] of recentlyRenewed) if (until <= now) recentlyRenewed.delete(key)
+  recentlyRenewed.set(fingerprint(refreshToken), now + RENEWED_WINDOW_MS)
+}
+
+/** True when `refreshToken` was swapped by a renewal a moment ago (so a refusal of it must keep the cookies). */
+export const justRenewed = (refreshToken) => (recentlyRenewed.get(fingerprint(refreshToken)) ?? 0) > Date.now()
+
+/** For tests: forget every remembered renewal. */
+export const forgetRenewals = () => recentlyRenewed.clear()

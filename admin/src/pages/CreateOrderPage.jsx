@@ -60,7 +60,7 @@ function CreateOrderPage() {
   const [shipping, setShipping] = useState(EMPTY_ADDRESS)
   const [sameAsShipping, setSameAsShipping] = useState(true)
   const [billing, setBilling] = useState(EMPTY_ADDRESS)
-  const [shippingMethod, setShippingMethod] = useState('standard')
+  const [shippingMethod, setShippingMethod] = useState('') // none until staff choose (or the quote's first offered method): the server's default applies (R52)
   const [paymentMethod, setPaymentMethod] = useState('')
   const [couponDraft, setCouponDraft] = useState('')
   const [couponCode, setCouponCode] = useState('')
@@ -103,7 +103,7 @@ function CreateOrderPage() {
     ...(who ?? {}),
     items,
     ...(shipping.country && { shippingAddress: addressValues(shipping) }),
-    shippingMethod,
+    ...(shippingMethod && { shippingMethod }),
     ...(paymentMethod && { paymentMethod }),
     ...(couponCode && { couponCode }),
     notifyCustomer: notify,
@@ -170,7 +170,7 @@ function CreateOrderPage() {
       items,
       shippingAddress: addressValues(shipping),
       ...(sameAsShipping ? { sameAsShipping: true } : { billingAddress: addressValues(billing) }),
-      shippingMethod,
+      ...(shippingMethod && { shippingMethod }),
       paymentMethod,
       ...(couponCode && { couponCode }),
       ...(note.trim() && { note: note.trim() }),
@@ -181,6 +181,9 @@ function CreateOrderPage() {
   const prefixed = (prefix) => Object.fromEntries(Object.entries(errors).filter(([field]) => field.startsWith(`${prefix}.`)).map(([field, messages]) => [field.slice(prefix.length + 1), messages]))
   const savedAddresses = mode === 'customer' ? (customer.data?.addresses ?? []) : []
   const shippingOptions = quote.data?.shippingOptions?.length ? quote.data.shippingOptions : SHIPPING_FALLBACK
+  // R52: the chosen method isn't one the quote offers (for example switched off): take the first offered.
+  const offered = quote.data?.shippingOptions
+  if (offered?.length && !offered.some((option) => option.id === shippingMethod)) setShippingMethod(offered[0].id)
   const storeMethods = quote.data?.paymentMethods ?? settings.data?.checkout?.enabledPaymentMethods ?? STORE_PAYMENT_METHODS
   // Phase 10: "Gift card" is only for a card that pays a whole storefront order, never a choice here.
   const paymentChoices = [...new Set([...storeMethods.filter((id) => PAYMENT_METHODS[id] && id !== 'gift_card' && id !== 'reward_points'), ...ADMIN_ONLY_PAYMENT_METHODS])]

@@ -124,6 +124,6 @@ class ProductBulkTest extends TestCase
         $this->assertNotSoftDeleted($product);
 
         $viewer = $this->signInAdmin(Admin::factory()->role(['products.view'])->create());
-        $this->bulk(['ids' => [$product->id], 'action' => 'enable'], $viewer)->assertForbidden()->assertJsonPath('permission', 'products.edit');
+        $this->bulk(['ids' => [$product->id], 'action' => 'enable'], $viewer)->assertForbidden()->assertJsonPath('permission', 'products.edit|products.delete'); // Phase 31 (R50): the route lets either permission in
     }
 }

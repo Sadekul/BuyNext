@@ -1,4 +1,4 @@
-import { LuCircleCheck, LuCircleX, LuClock } from 'react-icons/lu'
+import { LuCircleCheck, LuCircleSlash, LuCircleX, LuClock, LuSend } from 'react-icons/lu'
 import { smsCountText } from './smsText'
 
 /*
@@ -43,6 +43,9 @@ export const SMS_STATUSES = {
   queued: { label: 'Waiting to send', tone: 'info', icon: LuClock },
   sent: { label: 'Sent', tone: 'success', icon: LuCircleCheck },
   failed: { label: 'Failed', tone: 'danger', icon: LuCircleX },
+  // Phase 31 (R68): a retry claims the text first ("Sending"); a text that no longer makes sense is "Skipped" (the reason shows like an error).
+  sending: { label: 'Sending', tone: 'info', icon: LuSend },
+  skipped: { label: 'Skipped', tone: 'neutral', icon: LuCircleSlash },
 }
 export const smsStatus = (status) => SMS_STATUSES[status] ?? { label: status ?? 'Unknown', tone: 'neutral' }
 
@@ -50,10 +53,12 @@ export const smsStatus = (status) => SMS_STATUSES[status] ?? { label: status ?? 
 export const retryErrorText = (error, fallback) => error?.fieldErrors?.message?.[0] ?? fallback(error)
 
 /** After a retry: "Text sent again to +8801…" or why it failed again. */
-export const retryResult = (message) =>
-  message.status === 'failed'
-    ? { tone: 'error', text: `The text to ${message.to} failed again: ${message.error ?? 'the provider refused it.'}` }
-    : { tone: 'success', text: message.status === 'sent' ? `Text sent again to ${message.to}.` : `Text to ${message.to} is waiting to send.` }
+export const retryResult = (message) => {
+  if (message.status === 'failed') return { tone: 'error', text: `The text to ${message.to} failed again: ${message.error ?? 'the provider refused it.'}` }
+  // Phase 31 (R68): a cancelled order, or a confirmation no longer needed: not sent, with the reason.
+  if (message.status === 'skipped') return { tone: 'success', text: `Text to ${message.to} not sent. ${message.error ?? 'It is no longer needed.'}` }
+  return { tone: 'success', text: message.status === 'sent' ? `Text sent again to ${message.to}.` : `Text to ${message.to} is waiting to send.` }
+}
 
 /** The variables a template can use; anything else in {braces} is left out of the text. */
 export const SMS_VARIABLES = {

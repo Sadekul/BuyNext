@@ -253,7 +253,7 @@ describe('Content-Security-Policy (vite.config.js)', () => {
   it('is unchanged without VITE_ANALYTICS=ga4', () => {
     const policy = buildContentSecurityPolicy({ apiOrigin: 'https://api.example' })
     expect(policy).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://cdn.dummyjson.com https://api.example; connect-src 'self' https://api.example; object-src 'none'; base-uri 'self'; form-action 'self'",
+      "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://cdn.dummyjson.com https://api.example; connect-src 'self' https://api.example; object-src 'none'; base-uri 'self'; form-action 'self'",
     )
     expect(buildContentSecurityPolicy({ analytics: 'yes' })).not.toMatch(/googletagmanager|analytics/)
   })

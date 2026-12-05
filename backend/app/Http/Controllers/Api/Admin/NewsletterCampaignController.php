@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Mail\NewsletterMail;
 use App\Models\NewsletterCampaign;
+use App\Rules\MaxBytes;
 use App\Services\Audit;
 use App\Services\HtmlSanitizer;
 use App\Services\Newsletter;
@@ -189,7 +190,7 @@ class NewsletterCampaignController extends Controller
         $data = $request->validate([
             'subject' => [$required, 'string', 'min:1', 'max:150'],
             'preheader' => ['sometimes', 'nullable', 'string', 'max:150'],
-            'body' => [$required, 'string', 'max:'.HtmlSanitizer::MAX_LENGTH],
+            'body' => [$required, 'string', new MaxBytes(HtmlSanitizer::MAX_LENGTH)],
         ], ['subject.required' => 'Enter a subject.', 'body.required' => 'Write the newsletter.']);
 
         if (array_key_exists('body', $data)) {

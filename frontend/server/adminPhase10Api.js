@@ -208,8 +208,8 @@ const PHASE10_ROUTES = {
   }),
   'GET shipping-rates/export.csv': live(async (ctx) => {
     const file = await laravelPhase10Data.exportRates(ctx.token, ctx.request)
-    if (file.text === undefined) return json(failed(file).body, file.status)
-    return new Response(file.text, {
+    if (file.stream === undefined) return json(failed(file).body, file.status)
+    return new Response(file.stream, {
       status: 200,
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',

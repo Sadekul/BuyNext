@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Support\Locale;
 use Barryvdh\DomPDF\PDF;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
@@ -33,7 +34,8 @@ class PackingSlips
 
         return [
             'number' => $order->number,
-            'date' => $order->placed_at?->format('M j, Y'),
+            // Phase 31 (R65): the store's calendar day, not the UTC one.
+            'date' => $order->placed_at ? Locale::inStoreTimezone($order->placed_at)->format('M j, Y') : null,
             'recipient' => trim(($address['first_name'] ?? '').' '.($address['last_name'] ?? '')),
             'phone' => $order->phone,
             'address_en' => $english,

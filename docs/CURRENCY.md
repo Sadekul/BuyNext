@@ -127,9 +127,9 @@ converted delivery charges and fee). Courier payouts have their own currency.
 
 **Check by hand after the switch:** amounts typed into texts (home page, content pages, email and
 SMS templates, product descriptions, e.g. "free delivery over $50") can't be converted
-automatically. Gift card products only accept amounts up to 10,000 in the admin: a converted
-amount above ৳10,000 (a $100 card becomes ৳11,000) has to be lowered before that product can be
-saved again.
+automatically. Gift card products accept amounts up to 1,000,000 in the admin, so a converted
+amount (a $100 card becomes ৳11,000) saves as it is; only an amount above ৳1,000,000 would have to
+be lowered before that product can be saved again.
 
 ## Safety rules
 

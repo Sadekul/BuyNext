@@ -1,6 +1,7 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import en from '../locales/en/index.js'
+import { rememberedBanglaDigits } from '../utils/displayCurrency'
 import { DEFAULT_LANGUAGE, formatCount, getBanglaDigits, normalizeLanguage, setBanglaDigits, setIntlLanguage } from './intl'
 
 /*
@@ -108,6 +109,8 @@ export function applyBanglaDigits(value) {
  * once the store settings load, by LanguageSync.)
  */
 export async function initLanguage() {
+  // Phase 31 (R30): the store's digit setting from the last visit, until the settings arrive.
+  setBanglaDigits(rememberedBanglaDigits())
   const saved = readLanguageCookie()
   if (saved && saved !== DEFAULT_LANGUAGE) {
     try {

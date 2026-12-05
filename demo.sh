@@ -58,7 +58,9 @@ stop() {
 }
 trap stop EXIT INT TERM
 
-(cd "$ROOT/frontend" && exec npx vite preview --port "$PORT" --strictPort >/dev/null 2>&1) &
+# BUYNEST_BEHIND_TUNNEL: only here the store server trusts Cloudflare's CF-Connecting-IP as the visitor's address
+# (so request limits count each visitor, not "cloudflared on this computer"). Never set it anywhere else.
+(cd "$ROOT/frontend" && BUYNEST_BEHIND_TUNNEL=1 exec npx vite preview --port "$PORT" --strictPort >/dev/null 2>&1) &
 PIDS+=($!)
 for _ in $(seq 1 30); do
   curl -s -o /dev/null "http://localhost:$PORT/" && break

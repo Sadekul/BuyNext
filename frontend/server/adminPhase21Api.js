@@ -1,4 +1,4 @@
-import { json, laravelFile, readBody } from './http.js'
+import { json, laravelFile, readBody, withBom } from './http.js'
 import { failed } from './shop/adminSystem.js'
 import { PAYOUT_CARRIERS, laravelPhase21Data } from './shop/adminPhase21.js'
 
@@ -149,8 +149,8 @@ function downloadName(disposition, report) {
  */
 async function csvFile(ctx, report, params) {
   const file = await laravelFile(`/api/admin/v1/reports/${report}.csv?${params}`, { token: ctx.token, request: ctx.request })
-  if (file.text === undefined) return json(failed(file).body, file.status)
-  return new Response(file.text.startsWith('\uFEFF') ? file.text : `\uFEFF${file.text}`, {
+  if (file.stream === undefined) return json(failed(file).body, file.status)
+  return new Response(withBom(file.stream), {
     status: 200,
     headers: {
       'Content-Type': file.contentType.startsWith('text/csv') ? file.contentType : 'text/csv; charset=utf-8',

@@ -223,7 +223,7 @@ describe('reward points', () => {
   it('an expired session is answered 401, keeping the points for the renewed request', async () => {
     let count = 0
     const calls = fakeUpstream({ 'POST /api/v1/cart/validate': () => (++count === 1 ? { status: 401, body: { message: 'Unauthenticated.' } } : { body: { data: { ...QUOTE, rewards: null } } }) })
-    const response = await call('shop/cart/validate', { method: 'POST', cookie: SIGNED_IN, body: { items: [{ productId: 7, quantity: 1 }], rewardPoints: 500 } })
+    const response = await call('shop/cart/validate', { method: 'POST', cookie: `${SIGNED_IN}; buynest_rt=RT`, body: { items: [{ productId: 7, quantity: 1 }], rewardPoints: 500 } })
     expect(response.status).toBe(401)
     expect(calls).toHaveLength(1)
     expect(calls[0].body.reward_points).toBe(500)

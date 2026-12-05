@@ -1,7 +1,7 @@
 import { json, readBody } from './http.js'
 import { serverMessage } from './i18n.js'
 import { accounts } from './accounts/index.js'
-import { CUSTOMER, clearedCookies, notSignedIn, sessionCookies } from './session.js'
+import { CUSTOMER, clearedCookies, justRenewed, noteRenewed, notSignedIn, sessionCookies } from './session.js'
 
 /*
  * BuyNest sign-in service for customers (a small "backend for frontend"), at /api/auth/*.
@@ -51,9 +51,11 @@ export const AUTH_ROUTES = {
     const result = await accounts().customer.refresh(cookies[CUSTOMER.refresh], remember, request)
     if (!result.ok) {
       // A rejected refresh token ends the session; a server problem doesn't.
-      const ended = [400, 401, 403].includes(result.status)
+      // Phase 31 (R37): unless another tab just renewed with this same token (session.js).
+      const ended = [400, 401, 403].includes(result.status) && !justRenewed(cookies[CUSTOMER.refresh])
       return json(result.body, result.status, ended ? clearedCookies(CUSTOMER) : [])
     }
+    noteRenewed(cookies[CUSTOMER.refresh])
     return json({ ok: true }, 200, sessionCookies(result.tokens, remember, CUSTOMER))
   },
 

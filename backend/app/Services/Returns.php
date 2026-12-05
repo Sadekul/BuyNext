@@ -49,7 +49,7 @@ class Returns
             ! $this->settings->get('returns_enabled') => ['returns_disabled', __('Returns are not available at the moment.')],
             // closed = fully refunded: it falls through to "nothing left".
             ! in_array($order->status, ['shipped', 'delivered', 'closed'], true) || $order->shipments->isEmpty() => ['not_shipped', __('Items can be returned once the order has shipped.')],
-            ! $ignoreWindow && $deadline && $deadline->isPast() => ['window_closed', __('The return window for this order closed on :date.', ['date' => Locale::isBangla() ? Locale::date($deadline) : $deadline->format('F j, Y')])],
+            ! $ignoreWindow && $deadline && $deadline->isPast() => ['window_closed', __('The return window for this order closed on :date.', ['date' => Locale::isBangla() ? Locale::date($deadline) : Locale::inStoreTimezone($deadline)->format('F j, Y')])],
             array_sum($returnable) === 0 => ['nothing_left', __('Every item of this order has already been returned or refunded.')],
             default => [null, null],
         };

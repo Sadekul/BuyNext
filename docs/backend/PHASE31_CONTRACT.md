@@ -1,6 +1,6 @@
 # Phase 31 contract: the remaining review bugs (R28, R29, R30–R35, R37, R39, R40, R45–R47, R50–R52, R60, R61, R65–R68)
 
-**Status: planned (2026-12-04).** Asked by the owner ("resolve all of those step by step"). Group 4 of [docs/REVIEW_2026-12-04.md](../REVIEW_2026-12-04.md#suggested-order), plus the admin test that times out under load and the two rows still open in [REVIEW_2026-11-29.md](../REVIEW_2026-11-29.md) (R28, R29). After this phase every R1–R69 row is fixed.
+**Status: built (2026-12-05).** Asked by the owner ("resolve all of those step by step"). Group 4 of [docs/REVIEW_2026-12-04.md](../REVIEW_2026-12-04.md#suggested-order), plus the admin test that times out under load and the two rows still open in [REVIEW_2026-11-29.md](../REVIEW_2026-11-29.md) (R28, R29). After this phase every R1–R69 row is fixed.
 
 ## Ground rules (every builder)
 

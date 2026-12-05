@@ -127,10 +127,8 @@ class Coupon extends Model
         if ($this->min_subtotal !== null && $subtotalCents < Pricing::toCents($this->min_subtotal)) {
             $missing = Pricing::toCents($this->min_subtotal) - $subtotalCents;
 
-            // Phase 13: Bangla writes the store currency with Bangla digits; English keeps "$12.50" as before.
-            return __('Spend :amount more to use this code.', ['amount' => Locale::isBangla()
-                ? Currency::formatCents($missing, null, Locale::current())
-                : '$'.Pricing::format($missing)]);
+            // Phase 13: Bangla writes the store currency with Bangla digits. Phase 31 (R46): English uses the store currency symbol, not "$".
+            return __('Spend :amount more to use this code.', ['amount' => Currency::formatCents($missing, null, Locale::isBangla() ? Locale::current() : null)]);
         }
         if ($this->usage_limit !== null && $this->times_used >= $this->usage_limit) {
             return __('This code has been fully used.');

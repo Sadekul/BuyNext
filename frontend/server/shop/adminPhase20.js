@@ -15,7 +15,8 @@ import { camelPath } from './laravel.js'
 
 export const SMS_PROVIDERS = ['log', 'ssl_wireless', 'bulksmsbd']
 export const SMS_EVENTS = ['order_placed', 'cod_confirm_request', 'order_confirmed', 'order_shipped', 'order_delivered', 'order_cancelled']
-export const SMS_STATUSES = ['queued', 'sent', 'failed']
+// Phase 31 (R68): sending (a retry has claimed it) and skipped (no longer needed) — App\Models\SmsMessage::STATUSES.
+export const SMS_STATUSES = ['queued', 'sending', 'sent', 'failed', 'skipped']
 export const SMS_LOCALES = ['en', 'bn']
 const ENCODINGS = ['gsm', 'unicode']
 export const MAX_TEMPLATE = 480

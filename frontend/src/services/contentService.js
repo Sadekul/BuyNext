@@ -1,6 +1,6 @@
 import { apiClient } from './apiClient'
 import { normalizeHome, normalizePage, normalizeStoreSettings } from './adapters/contentAdapter'
-import { setStoreCurrency } from '../utils/displayCurrency'
+import { rememberStoreLook, setStoreCurrency } from '../utils/displayCurrency'
 import { applyBanglaDigits } from '../i18n'
 
 /*
@@ -29,5 +29,7 @@ export async function getStoreSettings({ signal } = {}) {
   setStoreCurrency(settings.currency)
   // Phase 13: Bangla digits (০–৯) in Bangla, unless the store turned them off.
   applyBanglaDigits(settings.banglaDigits)
+  // Phase 31 (R30): remembered, so the next page load starts in this currency.
+  rememberStoreLook(settings.banglaDigits)
   return settings
 }

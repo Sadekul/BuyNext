@@ -247,8 +247,8 @@ function downloadName(disposition, fallback) {
 /** A CSV download from the API, passed on with its type and a safe file name. */
 async function csvFile(ctx, path, fallbackName) {
   const file = await laravelFile(path, { token: ctx.token, request: ctx.request })
-  if (file.text === undefined) return json(failed(file).body, file.status)
-  return new Response(file.text, {
+  if (file.stream === undefined) return json(failed(file).body, file.status)
+  return new Response(file.stream, {
     status: 200,
     headers: {
       'Content-Type': file.contentType.startsWith('text/csv') ? file.contentType : 'text/csv; charset=utf-8',

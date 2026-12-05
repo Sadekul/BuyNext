@@ -1,4 +1,3 @@
-import { formatBasePrice } from '../utils/formatters'
 import { clampQuantity, getPurchaseLimits } from '../utils/inventory'
 import { effectiveDiscountPercent, getProductPricing } from '../utils/pricing'
 import { storedInteger, storedProductSnapshot, storedText } from '../utils/storedValues'
@@ -22,6 +21,12 @@ export const CART_ACTIONS = {
   PRODUCTS_REFRESHED: 'cart/productsRefreshed',
   REPLACED: 'cart/replaced',
   SAVED_CART_LOADED: 'cart/savedCartLoaded',
+}
+
+/** A saved price-change note ({ from, to }, numbers only); anything else is left out. */
+function storedPriceNotice(value) {
+  const ok = (number) => typeof number === 'number' && Number.isFinite(number)
+  return value && ok(value.from) && ok(value.to) ? { priceNotice: { from: value.from, to: value.to } } : {}
 }
 
 export const EMPTY_CART = { items: [], couponCode: null }
@@ -99,6 +104,7 @@ export function cartReducer(state, action) {
                   ...toSnapshot(product),
                   quantity: nextQuantity,
                   notice: quantityNotice(requested, nextQuantity, limits),
+                  priceNotice: null,
                   isUnavailable: false,
                 }
               : item,
@@ -114,6 +120,7 @@ export function cartReducer(state, action) {
         ...toSnapshot(product),
         quantity: newQuantity,
         notice: quantityNotice(quantity, newQuantity, limits),
+        priceNotice: null,
         isUnavailable: false,
       }
       return { ...state, items: [...state.items, newItem] }
@@ -124,7 +131,7 @@ export function cartReducer(state, action) {
         ...state,
         items: state.items.map((item) =>
           cartLineKey(item) === actionKey(action)
-            ? { ...item, quantity: clampQuantity(action.quantity, getPurchaseLimits(item)), notice: null }
+            ? { ...item, quantity: clampQuantity(action.quantity, getPurchaseLimits(item)), notice: null, priceNotice: null }
             : item,
         ),
       }
@@ -179,11 +186,10 @@ export function cartReducer(state, action) {
           const quantity = clampQuantity(item.quantity, limits)
           const oldSalePrice = getProductPricing(item).salePrice
           const newSalePrice = getProductPricing(fresh).salePrice
-          let notice = quantityNotice(item.quantity, quantity, limits)
-          if (!notice && oldSalePrice !== newSalePrice) {
-            notice = translate('cart:notices.priceChanged', { from: formatBasePrice(oldSalePrice), to: formatBasePrice(newSalePrice) })
-          }
-          return { ...item, ...toSnapshot(fresh), quantity, isUnavailable: false, notice }
+          const notice = quantityNotice(item.quantity, quantity, limits)
+          // Phase 31 (R30): a price change is kept as numbers and written when shown (utils/cartNotice.js).
+          const priceNotice = !notice && oldSalePrice !== newSalePrice ? { from: oldSalePrice, to: newSalePrice } : null
+          return { ...item, ...toSnapshot(fresh), quantity, isUnavailable: false, notice, priceNotice }
         }),
       }
     }
@@ -202,7 +208,7 @@ export function cartReducer(state, action) {
         const items = lines.map((line) => {
           const existing = state.items.find((item) => cartLineKey(item) === cartLineKey(line))
           const merged = existing ? { ...existing, ...line, brand: existing.brand, category: existing.category } : line
-          return { ...merged, quantity: clampQuantity(line.quantity, getPurchaseLimits(merged)), notice: null, isUnavailable: false }
+          return { ...merged, quantity: clampQuantity(line.quantity, getPurchaseLimits(merged)), notice: null, priceNotice: null, isUnavailable: false }
         })
         // Gift card lines live only in this browser (the saved cart holds products): they stay.
         return { ...state, items: [...items, ...state.items.filter((item) => item.giftCard)] }
@@ -300,6 +306,7 @@ export function sanitizeCart(value) {
       ...storedProductSnapshot(stored),
       quantity: stored.quantity,
       notice: storedText(stored.notice),
+      ...storedPriceNotice(stored.priceNotice),
     }
     if (item.title === null || item.price === null || seen.has(cartLineKey(item))) continue
     seen.add(cartLineKey(item))

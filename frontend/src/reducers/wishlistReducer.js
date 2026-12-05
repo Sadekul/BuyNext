@@ -67,7 +67,8 @@ export function wishlistReducer(state, action) {
           const fresh = freshById.get(item.productId)
           if (!fresh) return { ...item, isUnavailable: true }
           const next = { ...item, ...toSnapshot(fresh), isUnavailable: false }
-          if (fresh.hasVariants !== true) delete next.hasVariants // a new object: deleting from it is safe
+          // Phase 31 (R32): toSnapshot() keeps it for a gift card (its amount is chosen on its page); a plain product loses it.
+          if (!toSnapshot(fresh).hasVariants) delete next.hasVariants // a new object: deleting from it is safe
           return next
         }),
       }

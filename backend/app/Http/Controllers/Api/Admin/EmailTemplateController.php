@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Mail\RenderedMail;
 use App\Models\EmailTemplate;
+use App\Rules\MaxBytes;
 use App\Services\Audit;
 use App\Services\EmailTemplates;
 use App\Services\HtmlSanitizer;
@@ -145,7 +146,7 @@ class EmailTemplateController extends Controller
         $rule = $required ? 'required' : 'sometimes';
         $data = $request->validate([
             'subject' => [$rule, 'string', 'min:1', 'max:200'],
-            'body' => [$rule, 'string', 'min:1', 'max:'.HtmlSanitizer::MAX_LENGTH],
+            'body' => [$rule, 'string', 'min:1', new MaxBytes(HtmlSanitizer::MAX_LENGTH)],
         ], ['subject.required' => 'Enter a subject.', 'body.required' => 'Write the email.']);
 
         $current = $this->templates->current($key, $locale);

@@ -682,6 +682,48 @@ Problems found while checking, and what was done:
 
 Checks: backend 860 (13 new; Pint clean; `composer validate` OK); frontend 1,341 unit tests (15 new); admin 374; browser checks on the dev server 2,638 passed, 0 failed (33 suites, with `launch` rerun alone after the fix above), on the production build 2,631 passed, 0 failed (32 suites).
 
+## Phase 31 (the remaining review bugs, README B37) — 2026-12-05
+
+Asked by the owner ("resolve all of those step by step"): group 4 of [REVIEW_2026-12-04.md](REVIEW_2026-12-04.md) plus R28 and R29 of [REVIEW_2026-11-29.md](REVIEW_2026-11-29.md); contract: [backend/PHASE31_CONTRACT.md](backend/PHASE31_CONTRACT.md). Three agents on the Sonnet model: builder A (backend), builder B (storefront, sign-in service, fonts, `demo.sh`), builder C (admin, browser suite, one doc line). **After this phase every R1–R69 row is fixed.**
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| R45 | Medium | Cancelling a refused COD parcel after a restocking advance refund put the stock back twice | Cancel subtracts what the order's credit memos already restocked, line by line |
+| R47 | Medium | A huge gift card cart crashed Place order (500) | Lines and totals over 99,999,999.99 answer 422 "This order is too large: …" on the price check and Place order |
+| R68 | Medium | SMS Retry could send twice, and resent stale "please confirm" texts | Retry claims the row first (`failed` → `sending`); texts for cancelled orders, or confirm requests no longer waiting, are `skipped` with the reason |
+| R37 | Low–Medium | Two tabs renewing at once signed the shopper or staff member out | The API lets a refresh token swapped in the last 30 s be used once more, with its own pair; the sign-in service keeps the cookies when a refused token was one it had just swapped |
+| R39 | Low–Medium | An expired session cookie stopped a guest from checking out | With no refresh cookie the price check runs as a guest and the customer cookies are cleared |
+| R30 | Low–Medium | Dollar prices flashed in a taka store (and saved "price changed" notes stayed in dollars) | The store's currency and digit setting from the last visit are used until the settings load; the note is saved as numbers |
+| R31 | Low–Medium | The cart price check was cached without saying who was signed in | The key ends with the customer id or `guest`; signing in or out drops every cached price check |
+| R35 | Low–Medium | The admin orders grid ignored "Closed" and four payment filters | The sign-in service passes `closed` and every payment status the API knows, in the grid and the export |
+| R46 | Low | Money messages had a hard-coded `$` | Store currency (order currency for refunds) everywhere in `app/` |
+| R50 | Low | Bulk Delete needed "edit", bulk edit could be done with only "delete" | Checked per action (API) and the bulk bar offers only the role's actions (admin) |
+| R51 | Low | The Delivery filter matched any parcel, not the newest | The newest shipment only, in the grid and the CSV |
+| R52 | Low | Create order couldn't price an order while Standard delivery was off | No method until staff pick one; switches to the first offered |
+| R65 | Low | Invoices, credit notes and packing slips showed the UTC date | The store's time zone (also `Locale::date`, the SMS "sent today" count, and, added by the lead, the return-window and gift card email dates) |
+| R66 | Low | Long Bangla texts were cut off silently at 100,000 bytes | A byte-length rule on every sanitized field (pages, translations, email templates, campaigns): 422 "This text is too long (N KB, at most 100 KB)"; the sanitizer never cuts |
+| R67 | Low | A Pathao fee update without a status change was thrown away | A different fee or collected amount is saved |
+| R28 | Low | The sign-in service read big CSV exports into memory | Streamed through as they arrive; the 30-second limit applies to the first byte |
+| R29 | Low | A slow Google Fonts could leave the page blank | Fonts served from the store (`@fontsource/public-sans`, `@fontsource/noto-sans-bengali`, OFL); no Google font request; the security rules no longer allow Google's font hosts |
+| R40 | Low | On the Cloudflare demo every visitor counted as one address | Only with `BUYNEST_BEHIND_TUNNEL=1` (set by `demo.sh`) the store server takes `CF-Connecting-IP` |
+| R32, R33, R34 | Low | Wishlist gift cards lost "Choose options"; checkout showed a made-up support email; Track order showed an old cancelled order under "not found" | Kept for gift cards; a link to the Contact page; cleared when a new search starts |
+| R60, R61 | Low | The bug-fix suite could leave test amounts on a real gift card; CURRENCY.md said 10,000 | Throwaway gift card only, and the clean-up removes leftovers; the doc says 1,000,000 |
+
+Also: the admin unit test *switches to the slider … Bangla title* is lighter (about 2.2 s → 1.5 s alone).
+
+Problems found while checking, and what was done:
+
+- **R30 was not fixed in the real store** (the new browser check found it; the unit tests passed): the currency picker copied the stand-in settings' dollars over the remembered currency while the store's own settings were loading. Fixed in `CurrencyPicker.jsx` with a unit test that failed first; the browser check then passed.
+- **The new SMS statuses would have shown as "Waiting to send"**: the sign-in service's allow-list and the admin's status words knew only queued, sent and failed. Added `sending` and `skipped` (a skipped text shows its reason; a skipped Retry says "not sent" and why), with tests.
+- **A refusal naming two permissions** (`products.edit|products.delete`, the bulk route) is written in words ("Add and edit products or Delete products"), with a test.
+- **Two more UTC dates** (the return window's closing day, the gift card email's expiry date) now use the store's day too, with tests (one through a real return request).
+- **Two new browser checks looked for the wrong name**: a `<select>` inside its label is named after the label and its chosen option ("Status All statuses"), so the R35 filters and the R50 bulk bar were found by the label's own text instead (a CLAUDE.md gotcha now).
+- **Existing tests changed because the rule changed** (checked by the lead after the security warning on builder A): the refresh-rotation test now waits 31 s before expecting the old token to be refused (R37's grace); a viewer's bulk 403 names both permissions (R50); three sign-in-service tests got a refresh cookie so they still test R10 and not R39; one cart test checks the saved numbers instead of the saved text (R30). No test was removed.
+- **Choices:** the admin never used its two Google fonts (Inter, Plus Jakarta Sans: nothing referred to them), so they were dropped, not self-hosted; staff-only messages (refund errors, "Skipped: …") stay English like the rest of the admin.
+- **Known limits:** the sign-in service's 30-second memory of swapped refresh tokens is per running server (on a host with several copies the API's own grace covers it); the development and preview servers still hold a CSV in memory before sending it (streaming works on the Vercel and Netlify functions); builders A and B confirmed "fails first" for most but not every new test.
+
+Checks: backend 881 (21 new; Pint clean); frontend 1,390 unit tests (49 new); admin 382 (8 new); browser checks on the dev server 2,650 passed, 0 failed (33 suites), on the production build 2,643 passed, 0 failed (32 suites).
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

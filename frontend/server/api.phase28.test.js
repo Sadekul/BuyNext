@@ -109,7 +109,7 @@ describe('R10: an expired session is never priced as a guest', () => {
     const calls = fakeUpstream({
       'POST /api/v1/cart/validate': (body, init) => (init.headers.Authorization ? { status: 401, body: { message: 'Unauthenticated.' } } : { body: PRICED }),
     })
-    const response = await shop('cart/validate', { method: 'POST', cookie: 'buynest_at=EXPIRED', body: { items: [{ productId: 5, quantity: 2 }], rewardPoints: 100 } })
+    const response = await shop('cart/validate', { method: 'POST', cookie: 'buynest_at=EXPIRED; buynest_rt=RT', body: { items: [{ productId: 5, quantity: 2 }], rewardPoints: 100 } })
     expect(response.status).toBe(401)
     expect(calls).toHaveLength(1)
   })

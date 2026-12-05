@@ -1,6 +1,6 @@
 import { useEffect, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStoreSettings } from '../../hooks/useStoreSettings'
+import { DEFAULT_STORE_SETTINGS, useStoreSettings } from '../../hooks/useStoreSettings'
 import { chooseDisplayCurrency, setAvailableCurrencies, setStoreCurrency, useDisplayCurrency } from '../../utils/displayCurrency'
 import './CurrencyPicker.css'
 
@@ -20,9 +20,11 @@ function CurrencyPicker() {
 
   useEffect(() => {
     // The service already set it when the settings loaded; this keeps it right if they come from elsewhere (cache, demo).
-    setStoreCurrency(settings.currency)
+    // Phase 31 (R30): not from the stand-in settings shown while the store's own load: their dollars would replace
+    // the currency remembered from the last visit, and a taka store's first prices would be in $ again.
+    if (settings !== DEFAULT_STORE_SETTINGS) setStoreCurrency(settings.currency)
     setAvailableCurrencies(settings.currencies?.display ?? [], base)
-  }, [settings.currency, settings.currencies, base])
+  }, [settings, base])
 
   if (available.length === 0) return null
 

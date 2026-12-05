@@ -267,5 +267,7 @@
     "postal code": "পোস্টাল কোড",
     "selected categories": "নির্বাচিত ক্যাটাগরি",
     "selected products": "নির্বাচিত পণ্য",
-    "state": "বিভাগ/রাজ্য"
+    "state": "বিভাগ/রাজ্য",
+    "This text is too long (:size KB, at most :max KB).": "এই লেখাটি অনেক বড় (:size কিলোবাইট, সর্বোচ্চ :max কিলোবাইট)।",
+    "This order is too large: one order can be at most :amount.": "এই অর্ডারটি অনেক বড়: একটি অর্ডার সর্বোচ্চ :amount হতে পারে।"
 }

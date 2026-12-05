@@ -116,6 +116,20 @@ final class Locale
     }
 
     /**
+     * Phase 31 (R65): a moment as the store's calendar shows it (Settings::timezone()), so 01:30 on 1 December in
+     * Dhaka is not printed as 30 November (the UTC day). A plain date ("2026-12-01") is kept as it is.
+     */
+    public static function inStoreTimezone(DateTimeInterface|string $date): Carbon
+    {
+        $carbon = Carbon::parse($date);
+        if (is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($date))) {
+            return $carbon;
+        }
+
+        return $carbon->setTimezone(app(Settings::class)->timezone());
+    }
+
+    /**
      * A date in $locale: $format is a PHP date format; month and day names are
      * translated (Carbon's bn names: "নভেম্বর") and digits follow the setting.
      * Default format: "19 November 2026" / "১৯ নভেম্বর ২০২৬".
@@ -126,7 +140,7 @@ final class Locale
             return '';
         }
         $locale ??= self::current();
-        $carbon = Carbon::parse($date)->locale($locale);
+        $carbon = self::inStoreTimezone($date)->locale($locale);
 
         return self::digits($carbon->translatedFormat($format), $locale);
     }

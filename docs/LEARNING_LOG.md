@@ -486,3 +486,16 @@
 - "Local only" folders need local-only permissions: a database socket with no password is only private if its folder is (`chmod 700`)
 - Ignore patterns, not names: `.env.*` catches the next copy someone makes, a list of three names doesn't
 - A new safety limit can trip old tests: the launch suite's test Owner had always typed 12 wrong codes in a row, which the new 10-an-hour lock rightly stopped. When an old test fails after a new rule, first ask whether the rule or the test is wrong; here the rule was right, so the test resets the count between its parts (and the full run, not the unit tests, is what caught it)
+
+## Phase 31: the remaining review bugs (2026-12-05)
+
+- Store money in the database as numbers and words, format it only when shown: a saved "Price changed from $9.99" note stays in dollars after the store switches to taka; a saved `{ from, to }` pair is written in today's currency every time
+- Remember what the page looked like last time (here the store's currency) so the first paint is right, but let the server's answer always win, and check that nothing else puts a default back while that answer is still loading (the currency picker did, and only the browser run caught it)
+- A cache key must say who the answer is for: the same cart priced for a signed-in customer (group discount, points) and for a guest are two different answers
+- Dates are stored in UTC and shown in the store's time zone: at 01:30 in Dhaka it is still yesterday in UTC, so an invoice printed straight from the database shows the wrong day
+- Never cut text silently: if a limit is needed, refuse with the size and the limit, and count what the limit is really about (bytes: one Bangla letter is three bytes, so 100,000 letters can be 300 KB)
+- Two people pressing Retry at once must not send two texts: claim the row first (`failed` → `sending`, only one request can win), then send
+- Stream big downloads: passing the file on piece by piece keeps memory flat however many orders the CSV holds
+- Serve your own fonts: a page that waits for another company's server is only as fast and as available as that server
+- Trust a "real visitor address" header only from the proxy you put in front yourself (here Cloudflare's tunnel, switched on by `demo.sh`), never from the open internet
+- A test that looks for a form control by its label must match how the browser names it: a `<select>` inside its `<label>` is named after the label and its chosen option together

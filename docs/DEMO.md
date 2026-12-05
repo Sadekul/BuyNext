@@ -31,5 +31,5 @@ sudo dpkg -i /tmp/cloudflared.deb
 ## Limits to know
 
 - Emails and SMS links point to the address in the API's `STOREFRONT_URL` (`http://localhost:5173` in development), so a link opened from a test email works on this computer, not on a tester's phone.
-- Every visitor reaches the store through the tunnel, so the per-visitor rate limits (sign-in tries, link confirmations) count all testers together. Fine for a handful of people.
+- Every visitor reaches the store through the tunnel, so `demo.sh` tells the store server it sits behind Cloudflare (`BUYNEST_BEHIND_TUNNEL=1`, phase 31): only then it takes each visitor's own address from Cloudflare's `CF-Connecting-IP` header, so the per-visitor rate limits (sign-in tries, link confirmations) count each tester separately. Never set that flag anywhere else: without the tunnel in front, anyone could send that header and pick their own address.
 - Testers share the same demo data as your development store: what they order or change stays.

@@ -7,6 +7,7 @@ use App\Http\Resources\CouponResource;
 use App\Models\Coupon;
 use App\Services\Audit;
 use App\Services\Pricing;
+use App\Support\Currency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -187,7 +188,7 @@ class CouponController extends Controller
         if ($valueGiven && $type === 'percent' && ($value < 1 || $value > 100)) {
             $errors['value'] = 'A percent discount is between 1 and 100.';
         } elseif ($valueGiven && $type === 'fixed' && $value <= 0) {
-            $errors['value'] = 'A fixed discount must be more than $0.00.';
+            $errors['value'] = 'A fixed discount must be more than '.Currency::formatCents(0).'.';
         }
         if ($type === 'free_shipping') {
             $data['value'] = '0.00'; // free shipping has no merchandise discount

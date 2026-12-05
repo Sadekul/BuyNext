@@ -129,6 +129,9 @@ function AuthProvider({ children }) {
     previousSessionRef.current = session
     if (session.status !== 'anonymous') return
     queryClient.removeQueries({ queryKey: userKeys.all })
+    // Phase 31 (R31): nor may the next person see this customer's cart prices (only when a customer's session
+    // ended: at start-up a guest's own price check may already be running).
+    if (previous.user) queryClient.removeQueries({ queryKey: ['cart-pricing'] })
     if (previous.user && (!previous.remember || forgetRef.current)) removeAccountData(previous.user.id)
     forgetRef.current = false
   }, [session, queryClient])
@@ -170,16 +173,19 @@ function AuthProvider({ children }) {
 
   const login = useCallback(async ({ username, email, password, remember }) => {
     const user = await authService.login({ username, email, password, remember })
+    // Phase 31 (R31): the guest's cached cart prices are not the customer's (no group discount, no points).
+    queryClient.removeQueries({ queryKey: ['cart-pricing'] })
     setSession({ status: 'authenticated', user, remember, expired: false })
     return user
-  }, [])
+  }, [queryClient])
 
   /** Confirms a new account with the emailed code; the customer is then signed in. */
   const verifyEmail = useCallback(async ({ email, code, password, remember }) => {
     const user = await authService.verifyEmail({ email, code, password, remember })
+    queryClient.removeQueries({ queryKey: ['cart-pricing'] }) // Phase 31 (R31), as for login
     setSession({ status: 'authenticated', user, remember, expired: false })
     return user
-  }, [])
+  }, [queryClient])
 
   const logout = useCallback(({ forgetDevice = false } = {}) => {
     // 1. Delete the readable hint now: even if the page reloads before the

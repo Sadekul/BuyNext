@@ -8,7 +8,9 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\Product;
+use App\Services\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Tests\Feature\Concerns\PlacesOrders;
 use Tests\TestCase;
@@ -119,6 +121,22 @@ class ReturnsTest extends TestCase
         $this->asAdmin($stranger, 'GET', '/api/v1/returns')->assertJsonPath('meta.total', 0);
         $this->asAdmin($stranger, 'POST', "/api/v1/orders/{$number}/returns", ['items' => [['order_item_id' => $tea, 'quantity' => 1]], 'reason' => 'Damaged'])
             ->assertNotFound();
+    }
+
+    public function test_the_closed_window_names_the_stores_day(): void
+    {
+        // Phase 31 (R65): delivered at 19:30 UTC is 01:30 the next day in Dhaka; the window closes on the Dhaka day.
+        app(Settings::class)->put(['store_timezone' => 'Asia/Dhaka']);
+        $this->travelTo(Carbon::parse('2026-11-30 19:30:00', 'UTC'));
+        [$delivered, $mug] = $this->shippedOrder(deliver: true);
+        $days = (int) app(Settings::class)->get('return_window_days');
+        $closes = Carbon::parse('2026-11-30 19:30:00', 'UTC')->addDays($days);
+        $this->travel($days + 1)->days();
+        $this->headers = $this->customerHeaders($this->customer);
+        $this->admin = $this->adminHeaders();
+        $this->request($delivered, [$mug => 1])->assertUnprocessable()
+            ->assertJsonPath('errors.order.0', 'The return window for this order closed on '.$closes->copy()->setTimezone('Asia/Dhaka')->format('F j, Y').'.');
+        $this->assertNotSame($closes->format('F j, Y'), $closes->copy()->setTimezone('Asia/Dhaka')->format('F j, Y'));
     }
 
     public function test_not_shipped_disabled_and_the_window(): void

@@ -70,7 +70,8 @@ class DocumentPdfs
             return null;
         }
 
-        return Locale::isBangla() ? Locale::date($date) : $date->format('M j, Y');
+        // Phase 31 (R65): the store's calendar day, not the UTC one.
+        return Locale::isBangla() ? Locale::date($date) : Locale::inStoreTimezone($date)->format('M j, Y');
     }
 
     /** Is this money string above zero? */

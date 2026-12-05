@@ -171,7 +171,8 @@ class Sms
     /** sent_today, failed_today (by the time the text was written), sent_30d. */
     public function stats(): array
     {
-        $today = now()->startOfDay();
+        // Phase 31 (R65): the store's today (its time zone), compared with the UTC times stored in the table.
+        $today = now()->setTimezone(app(Settings::class)->timezone())->startOfDay()->setTimezone(config('app.timezone'));
 
         return [
             'sent_today' => SmsMessage::where('status', 'sent')->where('created_at', '>=', $today)->count(),
@@ -546,7 +547,28 @@ class Sms
         if ($message->attempts >= $max) {
             throw ValidationException::withMessages(['message' => "This text has been tried {$max} times; it won't be sent again."]);
         }
-        $message->forceFill(['provider' => $this->provider()])->save();
+        // Phase 31 (R68): a text for a cancelled order is never sent, and neither is a "please confirm" text once the order no
+        // longer waits for confirmation (staff confirmed it by phone, or it was cancelled). The row is marked skipped, with the reason.
+        $order = $message->order;
+        $skip = match (true) {
+            $order?->status === 'cancelled' => 'Skipped: the order was cancelled.',
+            $message->event === 'cod_confirm_request' && $order && ! $order->awaitsConfirmation() => 'Skipped: the order no longer waits for confirmation.',
+            default => null,
+        };
+        // Phase 31 (R68): claim the row first (failed -> sending/skipped). Of two retries at once (Retry button and the
+        // scheduled retry) only one wins; the other gets the same answer as for a text that is no longer failed.
+        $claimed = SmsMessage::whereKey($message->id)->where('status', 'failed')->update($skip
+            ? ['status' => 'skipped', 'error' => $skip]
+            : ['status' => 'sending', 'provider' => $this->provider()]);
+        if ($claimed !== 1) {
+            throw ValidationException::withMessages(['message' => 'Only a failed text can be sent again.']);
+        }
+        $message->refresh();
+        if ($skip) {
+            Log::info('SMS retry skipped.', ['sms' => $message->id, 'reason' => $skip]);
+
+            return $message;
+        }
         $this->deliver($message, $this->rebuilt($message));
 
         return $message;
@@ -607,6 +629,8 @@ class Sms
                 : Log::warning('SMS failed.', ['sms' => $message->id, 'provider' => $message->provider, 'attempt' => $attempt, 'reason' => $result->error]);
         } catch (Throwable $e) {
             report($e);
+            // Phase 31 (R68): never leave a row stuck in "sending".
+            SmsMessage::whereKey($message->id)->where('status', 'sending')->update(['status' => 'failed', 'error' => 'The text could not be sent (unexpected error).']);
         }
     }
 }

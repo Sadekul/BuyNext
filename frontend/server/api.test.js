@@ -1,8 +1,12 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleApiRequest } from './api'
+import { forgetRenewals } from './session.js'
 
 const SITE = 'https://shop.example'
+
+// Phase 31 (R37): the service remembers just-renewed refresh tokens; every test starts without that memory.
+beforeEach(forgetRenewals)
 
 /** Fakes DummyJSON: `routes` maps "METHOD /path" to { status, body }. Records each call. */
 function fakeUpstream(routes) {
@@ -537,7 +541,7 @@ describe('catalog and shop (VITE_API_PROVIDER=laravel)', () => {
       const status = init.headers.Authorization ? 401 : 200
       return new Response(JSON.stringify(status === 401 ? { message: 'Unauthenticated.' } : { data: CART }), { status, headers: { 'Content-Type': 'application/json' } })
     })
-    const response = await call('cart/validate', { service: 'shop', method: 'POST', body: { items: [] }, cookie: 'buynest_at=old' })
+    const response = await call('cart/validate', { service: 'shop', method: 'POST', body: { items: [] }, cookie: 'buynest_at=old; buynest_rt=oldr' })
     expect(response.status).toBe(401)
     expect(calls).toHaveLength(1)
   })

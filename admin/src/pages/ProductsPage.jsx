@@ -63,7 +63,7 @@ function ProductsPage() {
   const pageKey = JSON.stringify(query)
   const [selection, setSelection] = useState({ pageKey, ids: [] })
   const selectedIds = selection.pageKey === pageKey ? selection.ids : []
-  const bulkAllowed = LIVE_DATA && (can('products.edit') || can('products.delete'))
+  const bulkAllowed = LIVE_DATA && can('products.edit') // the bulk route needs products.edit; Delete inside the bar also needs products.delete (R50)
   const products = useQuery({
     queryKey: adminKeys.products(query),
     queryFn: ({ signal }) => getProducts(query, { signal }),

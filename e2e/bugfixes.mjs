@@ -26,8 +26,8 @@
 // zones" in the menu; the page opens read-only (no Add zone, no Edit buttons).
 // R25 (the printed invoice showed a made-up US phone number): the store's support phone is set to a test number;
 // Ava's printable invoice page shows it and no "555" number.
-// R27 (gift card amounts capped at 10,000): a gift card product gets an 11,000 amount through the admin form (saved,
-// the API has it), then its amounts are put back.
+// R27 (gift card amounts capped at 10,000): a throwaway draft gift card product (never a real one, phase 31 R60) gets an
+// 11,000 amount through the admin form (saved, the API has it); the product is deleted afterwards.
 // R9, R10, R12, R18 and R23 are covered by unit and proxy tests (switching delivery methods off, an hour-old session,
 // a host's headers, a session expiring mid-page and a malformed cookie can't be staged safely here).
 //
@@ -45,6 +45,22 @@
 // on an unpaid throwaway order the page offers no Invoice and "mark paid" through the sign-in service answers 403.
 // R41, R42, R43, R44 and R54 are covered by backend and admin tests (a risky SSLCommerz advance, the currency switch and
 // Railway volumes can't be staged offline here).
+//
+// Phase 31 (docs/backend/PHASE31_CONTRACT.md), the last review bugs:
+// R35 (the admin orders grid ignored "Closed (refunded)" and the payment filters): Orders → Status "Closed (refunded)" and
+// Payment "On hold (risk check)" are picked in the grid; its "N matching orders" equals what the API counts for the same
+// filter (and is fewer than all orders when some order doesn't match; zero is fine).
+// R34 (Track order showed a cancelled order under a later "not found"): a throwaway unpaid guest order is found on Track
+// order and cancelled there; a second search for an order that doesn't exist shows "not found" and no longer the cancelled order.
+// R30 (dollar prices flashed in a taka store): after one visit the store keeps its currency in localStorage
+// (buynest.storeLook.v1); that entry is changed to taka as a taka store would have left it, the store settings answer is held
+// back for a moment, and the products page's first prices are in ৳; once the answer comes, the store's own currency wins.
+// (The usual store is in dollars; taka.mjs's separate taka store has no way to hold the settings answer, so this suite checks with the stored setting.)
+// R50 (a role with Delete but not Add and edit products was offered bulk Delete): a throwaway role with View products +
+// Create and edit products (no Delete) and its admin: ticking a product shows the bulk bar, whose Action list has no Delete.
+// Phase 31 makes: one unpaid guest order (cancelled by the check itself), a throwaway role "Bugfix status only edit …" and
+// its admin (status.bugfix.edit.…). Put back in finally: the order cancelled, the product's stock as at the start, the admin
+// deactivated and the role deleted; leftovers of an interrupted run are cleaned the same way first (the order by its guest).
 //
 // Put back (in finally, even on failure): the product's name and stock; the order cancelled; the throwaway customer
 // deleted; the throwaway admins moved to the Viewer role and deactivated; the throwaway role deleted; (phase 28) the
@@ -96,6 +112,9 @@ const refundGuest = { first_name: 'Rumi', last_name: 'Bugfix', email: `${REFUND_
 const STATUS_PREFIX = 'status.bugfix.'
 const statusOnly = { email: `${STATUS_PREFIX}${run}@buynest.test`, password: 'StatusBugfix2026pass', name: 'Sara Status' }
 const STATUS_ROLE_PREFIX = 'Bugfix status only'
+// Phase 31.
+const EDIT_ONLY_ROLE_PREFIX = `${STATUS_ROLE_PREFIX} edit`
+const editOnly = { email: `${STATUS_PREFIX}edit.${run}@buynest.test`, password: 'EditBugfix2026pass', name: 'Edda Edit' }
 const PROVIDER_MARK = 'E2E-BUGFIX-' // the payment reference tinker gives the R48 order (a leftover is recognised by it)
 /** Phase 29: an order with the test SSLCommerz payment becomes the bank transfer order it was. */
 const PUT_BACK_PAYMENT = `App\\Models\\Order::where('payment_reference', 'like', '${PROVIDER_MARK}%')->get()->each(fn ($o) => $o->forceFill(['payment_method' => 'bank_transfer', 'payment_provider' => null, 'payment_reference' => null, 'paid_at' => null, 'payment_details' => null])->save());`
@@ -127,7 +146,7 @@ let restoreSms = async () => {}
 // Phase 29: orders (throwaway order numbers), returns, providerOrder (the R48 order with SSLCommerz fields), stock ([{ id, stock }] as at the start), statusRoleId, statusAdminId.
 const made = {
   salesId: null, managerId: null, roleId: null, customerId: null, order: null, product: null, viewerId: null, supportPhone: null, giftCard: null, giftCardProductId: null,
-  orders: [], returns: [], providerOrder: null, stock: [], statusRoleId: null, statusAdminId: null,
+  orders: [], returns: [], providerOrder: null, stock: [], statusRoleId: null, statusAdminId: null, editRoleId: null, editAdminId: null,
 }
 const admin$ = (path, options = {}) => api(`/api/admin/v1${path}`, { token: owner, ...options })
 const listAll = async (path) => {
@@ -150,6 +169,7 @@ try {
   await runChecks()
   await runPhase28Checks()
   await runPhase29Checks()
+  await runPhase31Checks()
 } catch (error) {
   log(false, `suite stopped early: ${error.message.split('\n')[0]}`)
 } finally {
@@ -479,22 +499,17 @@ async function runPhase28Checks() {
 
   // ---------- R27: an 11,000 gift card amount through the admin form ----------
   await part('R27 gift card amount', async () => {
-    let card = (await listAll('/products')).find((item) => item.type === 'gift_card')
-    if (!card) {
-      // The dev data has no gift card product: make a throwaway draft one (deleted in the clean-up), so the check never skips.
-      const created = await admin$('/products', {
-        method: 'POST',
-        body: { name: `Gift card (bugfix ${run})`, category: 'home-decoration', price: 50, stock_quantity: 0, status: 'draft', type: 'gift_card', gift_card_amounts: [25, 50, 100] },
-      })
-      log(created.status === 201, `no gift card product in the dev data: a throwaway draft one made (#${created.body?.data?.id}, ${created.status})`)
-      if (created.status !== 201) return
-      card = created.body.data
-      made.giftCardProductId = card.id
-    }
+    // Always a throwaway draft gift card product (deleted in the clean-up): the test amount never touches a real product (R60).
+    const created = await admin$('/products', {
+      method: 'POST',
+      body: { name: `Gift card${NAME_MARK}${run})`, category: 'home-decoration', price: 50, stock_quantity: 0, status: 'draft', type: 'gift_card', gift_card_amounts: [25, 50, 100] },
+    })
+    log(created.status === 201, `a throwaway draft gift card product made (#${created.body?.data?.id}, ${created.status})`)
+    if (created.status !== 201) return
+    const card = created.body.data
+    made.giftCardProductId = card.id
     const before = (await admin$(`/products/${card.id}`)).body?.data
-    const options = before?.gift_card ?? {}
-    const amounts = (options.amounts ?? []).map(Number)
-    made.giftCard = { id: card.id, amounts, min: options.custom?.min ?? null, max: options.custom?.max ?? null }
+    const amounts = (before?.gift_card?.amounts ?? []).map(Number)
     const page = await adminPage()
     await page.goto(`${BASE}/admin/products/${card.id}`, { waitUntil: 'networkidle' })
     const field = page.getByLabel(/^Amount choices/)
@@ -509,6 +524,172 @@ async function runPhase28Checks() {
     log(status === 200 && (await visible(page.getByText('Changes saved.'), 10000)), `the form saves amounts with ${testAmount.toLocaleString('en-US')} (PUT ${status})`)
     const saved = ((await admin$(`/products/${card.id}`)).body?.data?.gift_card?.amounts ?? []).map(Number)
     log(saved.includes(testAmount), `the API has the amounts ${saved.join(', ')}`)
+    await page.context().close()
+  })
+}
+
+// ---------------------------------------------------------------- Phase 31 checks
+async function runPhase31Checks() {
+  async function part(name, body) {
+    try {
+      await body()
+    } catch (error) {
+      log(false, `${name} stopped early: ${error.message.split('\n')[0]}`)
+    }
+  }
+  async function adminPage(account = ADMIN_USER) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, bypassCSP: true })
+    context.setDefaultTimeout(15000)
+    const page = watchErrors(await context.newPage(), errors)
+    await adminSignIn(page, account)
+    await page.getByRole('navigation', { name: 'Admin' }).waitFor({ timeout: 20000 })
+    return page
+  }
+  const totalOf = async (query) => (await admin$(`/orders?${query}${query ? '&' : ''}per_page=1`)).body?.meta?.total ?? 0
+  /** The grid's "N matching orders" / "N orders" line, once it shows `expected` (or what it shows at the end). */
+  async function gridTotal(page, expected) {
+    let shown = null
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const text = await page.getByText(/^[\d,]+ (matching )?orders$/).first().innerText().catch(() => '')
+      shown = text ? Number(text.replace(/[^\d]/g, '')) : null
+      if (shown === expected) break
+      await sleep(250)
+    }
+    return shown
+  }
+
+  // ---------- R35: the orders grid's Closed (refunded) and On hold filters ----------
+  await part('R35 orders filters', async () => {
+    const all = await totalOf('')
+    const page = await adminPage()
+    await page.goto(`${BASE}/admin/orders`, { waitUntil: 'networkidle' })
+    log((await gridTotal(page, all)) === all, `the unfiltered grid shows all ${all} orders`)
+    for (const [label, control, param, apiQuery] of [
+      ['Closed (refunded)', 'Status', 'status', 'status=closed'],
+      ['On hold (risk check)', 'Payment', 'paymentStatus', 'payment_status=review'],
+    ]) {
+      const expected = await totalOf(apiQuery)
+      const filter = page.locator('label.toolbar__select').filter({ has: page.locator('span', { hasText: new RegExp(`^${control}$`) }) }).locator('select')
+      await filter.selectOption({ label })
+      await page.waitForURL((url) => url.searchParams.has(param))
+      await page.waitForLoadState('networkidle')
+      const shown = await gridTotal(page, expected)
+      log(shown === expected && (expected < all || all === 0), `${control} "${label}" narrows the grid: ${shown} shown, the API counts ${expected} of ${all} orders`)
+      await filter.selectOption({ index: 0 })
+      await page.waitForURL((url) => !url.searchParams.has(param))
+    }
+    await page.context().close()
+  })
+
+  // Active simple products with stock (their stock is put back in the clean-up, whatever the orders do).
+  const product = (await listAll('/products?status=active')).find(
+    (item) => !item.has_variants && (item.type ?? 'simple') === 'simple' && (item.min_order_quantity ?? 1) <= 1 && item.stock_quantity >= 3 && !String(item.name).includes(NAME_MARK) && item.id !== made.product?.id,
+  )
+
+  // ---------- R34: Track order forgets a cancelled order when the next search finds nothing ----------
+  await part('R34 track order', async () => {
+    if (!product) throw new Error('need an active simple product with stock ≥ 3')
+    const division = ((await api('/api/v1/places/bd/divisions')).body?.data ?? []).find((item) => item.name_en === 'Dhaka')
+    const district = ((await api(`/api/v1/places/bd/districts?division=${division?.id}`)).body?.data ?? []).find((item) => item.name_en === 'Dhaka')
+    const area = ((await api(`/api/v1/places/bd/areas?district=${district?.id}`)).body?.data ?? []).find((item) => item.name_en === 'Dhanmondi')
+    if (!area) throw new Error('could not find Dhaka › Dhaka › Dhanmondi')
+    if (!made.stock.some((item) => item.id === product.id)) made.stock.push({ id: product.id, stock: product.stock_quantity })
+    const placed = await admin$('/orders', {
+      method: 'POST',
+      body: {
+        guest: { email: refundGuest.email, phone: '01712345678', first_name: refundGuest.first_name, last_name: refundGuest.last_name },
+        items: [{ product_id: product.id, quantity: 1 }],
+        shipping_address: {
+          first_name: refundGuest.first_name, last_name: refundGuest.last_name, phone: '01712345678', line1: 'House 9, Road 29', city: 'Dhaka', postal_code: area.postcodes?.[0] ?? '1209',
+          country: 'Bangladesh', division_id: division.id, district_id: district.id, area_id: area.id,
+        },
+        same_as_shipping: true, shipping_method: 'standard', payment_method: 'bank_transfer', notify_customer: false, note: `Phase 31 browser suite ${run}`,
+      },
+    })
+    const number = placed.body?.data?.number
+    if (number) made.orders.push(number)
+    log(Boolean(number), `a throwaway unpaid guest order (${number ?? JSON.stringify(placed.body?.errors ?? placed.body?.message ?? placed.status)})`)
+    if (!number) return
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, bypassCSP: true })
+    context.setDefaultTimeout(15000)
+    const guest = watchErrors(await context.newPage(), errors)
+    const find = async (orderNumber) => {
+      await guest.getByLabel('Order number').fill(orderNumber)
+      await guest.getByLabel('Email').fill(refundGuest.email)
+      await guest.getByRole('button', { name: 'Find my order' }).click()
+    }
+    await guest.goto(`${BASE}/track-order`, { waitUntil: 'networkidle' })
+    await find(number)
+    await guest.getByRole('heading', { name: `Order ${number}` }).waitFor()
+    await guest.getByRole('button', { name: 'Cancel order' }).click()
+    await guest.getByRole('dialog').getByRole('button', { name: 'Yes, cancel it' }).click()
+    log(await visible(guest.getByText(`Order ${number} was cancelled.`)), `${number} is found on Track order and cancelled there`)
+    await find('BN-999999')
+    const notFound = guest.getByRole('alert').filter({ hasText: /./ })
+    log(await visible(notFound), `a search for an order that doesn't exist shows a message ("${squash(await notFound.first().innerText().catch(() => '')).slice(0, 60)}")`)
+    await sleep(500)
+    log((await guest.getByRole('heading', { name: `Order ${number}` }).count()) === 0 && (await guest.getByText(`Order ${number} was cancelled.`).count()) === 0, `the earlier cancelled order ${number} is no longer shown under it`)
+    await context.close()
+  })
+
+  // ---------- R30: a taka store's first paint is in taka, not dollars ----------
+  await part('R30 first paint currency', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, bypassCSP: true })
+    context.setDefaultTimeout(20000)
+    const page = watchErrors(await context.newPage(), errors)
+    await page.goto(`${BASE}/products`, { waitUntil: 'networkidle' })
+    // The entry the visit left (frontend/src/constants/storageKeys.js: storeLook), holding the store's currency.
+    const found = await page.evaluate((key) => {
+      const value = localStorage.getItem(key)
+      return value && /"USD"/.test(value) && /"\$"/.test(value) ? { key, value } : null
+    }, 'buynest.storeLook.v1')
+    log(found !== null, `one visit leaves the store's currency in localStorage (${found ? found.key : 'nothing found'})`)
+    if (!found) return
+    // As a taka store would have left it.
+    const taka = found.value.replace(/"USD"/g, '"BDT"').replace(/"\$"/g, '"৳"')
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [found.key, taka])
+    // Hold the settings answer back, so what shows first is what the page remembered.
+    let release = () => {}
+    const held = new Promise((resolve) => (release = resolve))
+    await page.route('**/api/catalog/store*', async (route) => {
+      await held
+      await route.continue().catch(() => {})
+    })
+    await page.goto(`${BASE}/products`, { waitUntil: 'domcontentloaded' })
+    let firstPaint = false
+    for (let attempt = 0; attempt < 60 && !firstPaint; attempt++) {
+      const text = await page.locator('body').innerText().catch(() => '')
+      firstPaint = /৳\s?\d/.test(text) && !/\$\s?\d/.test(text)
+      if (!firstPaint) await sleep(250)
+    }
+    log(firstPaint, 'with the settings answer still held back, the prices are already in ৳ (no $ prices)')
+    release()
+    await page.waitForLoadState('networkidle')
+    let own = false
+    for (let attempt = 0; attempt < 40 && !own; attempt++) {
+      own = /\$\s?\d/.test(await page.locator('body').innerText().catch(() => ''))
+      if (!own) await sleep(250)
+    }
+    log(own, "then the store's own currency from the settings answer wins ($ again)")
+    await context.close()
+  })
+
+  // ---------- R50: no bulk Delete without Create and edit products ----------
+  await part('R50 bulk bar', async () => {
+    const role = await admin$('/roles', { method: 'POST', body: { name: `${EDIT_ONLY_ROLE_PREFIX} ${run}`, description: 'Phase 31 browser suite', permissions: ['products.view', 'products.edit'] } })
+    made.editRoleId = role.body?.data?.id ?? null
+    const person = made.editRoleId ? await admin$('/admins', { method: 'POST', body: { name: editOnly.name, email: editOnly.email, password: editOnly.password, role_id: made.editRoleId } }) : null
+    made.editAdminId = person?.body?.data?.id ?? null
+    log(role.status === 201 && person?.status === 201, `a throwaway role with View products + Create and edit products (no Delete), and its admin (${role.status}, ${person?.status})`)
+    if (!made.editAdminId) return
+    const page = await adminPage(editOnly)
+    await page.goto(`${BASE}/admin/products`, { waitUntil: 'networkidle' })
+    await page.getByRole('checkbox', { name: /^Select (?!all)/ }).first().check()
+    // The select sits inside its label, so its name is "Action Choose…": found by the label's own text.
+    const actionSelect = page.locator('form.bulk-bar label.toolbar__select').filter({ has: page.locator('span', { hasText: /^Action$/ }) }).locator('select')
+    await actionSelect.waitFor()
+    const options = await actionSelect.locator('option').allInnerTexts()
+    log(options.some((option) => /Enable/.test(option)) && !options.includes('Delete'), `the bulk bar offers ${options.filter(Boolean).length} actions and no Delete (${options.filter(Boolean).join(' / ')})`)
     await page.context().close()
   })
 }
@@ -776,6 +957,13 @@ async function cleanLeftovers() {
     const at = String(product.name).indexOf(NAME_MARK)
     if (at > 0) await admin$(`/products/${product.id}`, { method: 'PATCH', body: { name: product.name.slice(0, at) } })
   }
+  // R60: the test gift card amounts (11,000 / 11,001) on any gift card product, even a real one (an older run's save).
+  for (const product of await listAll('/products?type=gift_card')) {
+    if (product.type !== 'gift_card' || String(product.name).startsWith(`Gift card${NAME_MARK}`)) continue
+    const amounts = ((await admin$(`/products/${product.id}`)).body?.data?.gift_card?.amounts ?? []).map(Number)
+    const kept = amounts.filter((amount) => amount !== GIFT_CARD_TEST_AMOUNT && amount !== GIFT_CARD_TEST_AMOUNT + 1)
+    if (kept.length > 0 && kept.length !== amounts.length) await admin$(`/products/${product.id}`, { method: 'PATCH', body: { gift_card_amounts: kept } })
+  }
   // Phase 28: a throwaway viewer, and the test support phone (an interrupted run can't know the old one: emptied).
   for (const person of await listAll('/admins')) if (ours(person, [VIEWER_PREFIX]) && person.is_active !== false) await retireAdmin(person.id)
   if ((await admin$('/settings')).body?.data?.general?.support_phone === TEST_PHONE) await admin$('/settings', { method: 'PATCH', body: { general: { support_phone: null } } })
@@ -787,6 +975,7 @@ async function cleanLeftovers() {
   }
   for (const person of await listAll('/admins')) if (ours(person, [STATUS_PREFIX]) && (person.is_active !== false || person.role?.name?.startsWith(STATUS_ROLE_PREFIX))) await retireAdmin(person.id)
   for (const role of await rolesNow()) if (role.name.startsWith(STATUS_ROLE_PREFIX)) await admin$(`/roles/${role.id}`, { method: 'DELETE' })
+  // Phase 31 (the edit-only admin has the STATUS_PREFIX e-mail and its role the STATUS_ROLE_PREFIX name: cleaned above; its orders are the test guest's: cleaned in phase 29's part).
 }
 
 async function cleanup() {
@@ -858,6 +1047,12 @@ async function cleanup() {
     const answer = await admin$(`/roles/${made.statusRoleId}`, { method: 'DELETE' })
     if (![200, 204, 404].includes(answer.status)) throw new Error(`DELETE roles/${made.statusRoleId} answered ${answer.status} ${answer.body?.message ?? ''}`)
   })
+  await attempt('the edit-only admin and role', async () => {
+    if (made.editAdminId) await retireAdmin(made.editAdminId)
+    if (!made.editRoleId) return
+    const answer = await admin$(`/roles/${made.editRoleId}`, { method: 'DELETE' })
+    if (![200, 204, 404].includes(answer.status)) throw new Error(`DELETE roles/${made.editRoleId} answered ${answer.status} ${answer.body?.message ?? ''}`)
+  })
   await attempt('the role', async () => {
     if (!made.roleId) return
     const answer = await admin$(`/roles/${made.roleId}`, { method: 'DELETE' })
@@ -896,14 +1091,16 @@ async function cleanup() {
   }
   const statusRoleLeft = made.statusRoleId ? (await rolesNow()).some((role) => role.id === made.statusRoleId) : false
   const statusAdminOn = made.statusAdminId ? admins.find((item) => item.id === made.statusAdminId)?.is_active !== false : false
-  const phase29Back = stockLeft.length === 0 && providerLeft !== 'sslcommerz' && openReturns.length === 0 && openOrders.length === 0 && !statusRoleLeft && !statusAdminOn
+  const editRoleLeft = made.editRoleId ? (await rolesNow()).some((role) => role.id === made.editRoleId) : false
+  const editAdminOn = made.editAdminId ? admins.find((item) => item.id === made.editAdminId)?.is_active !== false : false
+  const phase29Back = !editRoleLeft && !editAdminOn && stockLeft.length === 0 && providerLeft !== 'sslcommerz' && openReturns.length === 0 && openOrders.length === 0 && !statusRoleLeft && !statusAdminOn
   const allBack = phase29Back && giftProductGone && problems.length === 0 && productBack && orderStatus === 'cancelled' && customerGone && adminsOff && rolesLeft.length === 0 && phoneBack && amountsBack
   log(
     allBack,
     `cleanup: the product's name and stock as at the start, the order cancelled, the customer deleted, the admins deactivated, the role deleted, the support phone and gift card amounts as they were; phase 29: the test payment put back, returns closed, open orders cancelled, stock as at the start, the status-only admin deactivated and its role deleted${
       allBack
         ? ''
-        : ` — left: ${JSON.stringify({ problems, product: product && { name: product.name, stock: product.stock_quantity }, orderStatus, customerGone, adminsOff, rolesLeft, phoneNow, amountsNow, stockLeft, providerLeft, openReturns, openOrders, statusRoleLeft, statusAdminOn })}`
+        : ` — left: ${JSON.stringify({ problems, product: product && { name: product.name, stock: product.stock_quantity }, orderStatus, customerGone, adminsOff, rolesLeft, phoneNow, amountsNow, stockLeft, providerLeft, openReturns, openOrders, statusRoleLeft, statusAdminOn, editRoleLeft, editAdminOn })}`
     }`,
   )
 }

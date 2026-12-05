@@ -7,6 +7,7 @@ use App\Models\CreditMemo;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Payments\OnlinePayments;
+use App\Support\Currency;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -151,7 +152,7 @@ class Refunds
 
         $shipping = Pricing::toCents($data['shipping_refund'] ?? 0);
         if ($shipping > $limits['shipping_cents']) {
-            $errors['shipping_refund'] = 'At most $'.Pricing::format($limits['shipping_cents']).' of shipping can be refunded.';
+            $errors['shipping_refund'] = 'At most '.Currency::formatCents($limits['shipping_cents'], $order->currencyCode()).' of shipping can be refunded.';
         }
         if ($errors) {
             throw ValidationException::withMessages($errors);
@@ -161,10 +162,10 @@ class Refunds
         $adjustment = Pricing::toCents($data['adjustment'] ?? 0);
         $total = $subtotal + $shipping + $adjustment;
         if ($total <= 0) {
-            throw ValidationException::withMessages(['total' => 'The refund total must be more than $0.00.']);
+            throw ValidationException::withMessages(['total' => 'The refund total must be more than '.Currency::formatCents(0, $order->currencyCode()).'.']);
         }
         if ($total > $limits['max_cents']) {
-            throw ValidationException::withMessages(['total' => 'The refund can\'t be more than $'.Pricing::format($limits['max_cents'])
+            throw ValidationException::withMessages(['total' => 'The refund can\'t be more than '.Currency::formatCents($limits['max_cents'], $order->currencyCode())
                 .' (what was paid and not refunded yet).']);
         }
 

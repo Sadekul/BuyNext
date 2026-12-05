@@ -19,7 +19,7 @@ class SmsMessage extends Model
 {
     use MassPrunable;
 
-    public const STATUSES = ['queued', 'sent', 'failed'];
+    public const STATUSES = ['queued', 'sending', 'sent', 'failed', 'skipped'];
 
     protected $guarded = [];
 

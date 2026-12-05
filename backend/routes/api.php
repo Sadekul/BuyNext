@@ -296,7 +296,8 @@ Route::prefix('admin/v1')->group(function () {
         // Phase 5: CSV import/export, mass actions (delete also checks products.delete).
         Route::get('products/export.csv', [ProductTransferController::class, 'export'])->middleware('can.admin:products.import');
         Route::post('products/import', [ProductTransferController::class, 'import'])->middleware('can.admin:products.import');
-        Route::post('products/bulk', ProductBulkController::class)->middleware('can.admin:products.edit');
+        // Phase 31 (R50): the controller checks the permission per action (delete: products.delete; the rest: products.edit).
+        Route::post('products/bulk', ProductBulkController::class)->middleware('can.admin:products.edit|products.delete');
         Route::post('products', [AdminProductController::class, 'store'])->middleware('can.admin:products.edit');
         Route::get('products/{id}', [AdminProductController::class, 'show'])->whereNumber('id')->middleware('can.admin:products.view|orders.create');
         Route::patch('products/{id}', [AdminProductController::class, 'update'])->whereNumber('id')->middleware('can.admin:products.edit');

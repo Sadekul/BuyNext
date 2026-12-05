@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { lineNotice } from '../utils/cartNotice'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useLocation, useNavigate } from 'react-router'
@@ -86,6 +87,15 @@ const FULLY_COVERED_BY_POINTS = 'reward_points'
  * server prices the cart and stores the order. In the demo, checkout needs a
  * sign-in (AppRoutes) and no payment is taken.
  */
+/**
+ * Phase 31 (R33): "contact us at <email>" with the store's own support email; a store that has none gets
+ * wording without an address and a link to the Contact page (never a made-up email).
+ */
+function ContactMessage({ i18nKey, email, values = {}, t }) {
+  if (email) return t(i18nKey, { ...values, email })
+  return <Trans t={t} i18nKey={`${i18nKey}NoEmail`} values={values} components={{ contact: <Link to={ROUTES.page('contact')} /> }} />
+}
+
 function CheckoutPage() {
   const { t } = useTranslation('checkout')
   const cart = useCart()
@@ -156,7 +166,7 @@ function CheckoutPage() {
   if ((requiresShipping && settings.shippingMethods.length === 0) || settings.paymentMethods.length === 0 || settings.countries.length === 0) {
     return (
       <div className="section container">
-        <EmptyState icon={LuTriangleAlert} title={t('page.unavailableTitle')} message={t('page.unavailableMessage', { email: settings.supportEmail ?? SITE.supportEmail })}>
+        <EmptyState icon={LuTriangleAlert} title={t('page.unavailableTitle')} message={<ContactMessage i18nKey="page.unavailableMessage" email={settings.supportEmail} t={t} />}>
           <Button to={ROUTES.cart}>{t('page.backToCart')}</Button>
         </EmptyState>
       </div>
@@ -343,7 +353,7 @@ function CheckoutForm({ defaultValues, isCheckingPrices, refreshProducts, settin
   }
   // Phase 28 (R10): a signed-in customer's pricing renews an expired session instead of falling back
   // to guest prices; none while the session is still being checked (that check may be renewing it).
-  const pricing = useQuery({ ...cartPricingQuery(pricingInput, isAuthenticated ? authorizedRequest : undefined), enabled: REAL_SHOP && status !== 'checking' })
+  const pricing = useQuery({ ...cartPricingQuery(pricingInput, isAuthenticated ? authorizedRequest : undefined, isAuthenticated ? user?.id : null), enabled: REAL_SHOP && status !== 'checking' })
   const serverCart = REAL_SHOP ? pricing.data : null
 
   const localCoupon = REAL_SHOP ? null : cart.couponCode
@@ -352,7 +362,7 @@ function CheckoutForm({ defaultValues, isCheckingPrices, refreshProducts, settin
   const coupon = serverCart ? serverCart.coupon : localTotals.coupon
   const couponError = serverCart ? serverCart.couponError : localTotals.couponError
   const problems = serverCart?.problems ?? []
-  const changedCount = cart.items.filter((item) => item.notice).length
+  const changedCount = cart.items.filter((item) => lineNotice(item)).length
   // Phase 10: exactly the delivery methods the server offers for this cart (table rates by country,
   // weight, and subtotal), with its prices. Methods it doesn't offer aren't shown. Until its first
   // answer, the store's methods with the local estimate fill in.
@@ -479,7 +489,7 @@ function CheckoutForm({ defaultValues, isCheckingPrices, refreshProducts, settin
     } catch (error) {
       if (error.status === 409) {
         // Show the server's new prices, and refresh the cart's product snapshots too.
-        if (error.data?.cart) queryClient.setQueryData(cartPricingKey(pricingInput), error.data.cart)
+        if (error.data?.cart) queryClient.setQueryData(cartPricingKey(pricingInput, isAuthenticated ? user?.id : null), error.data.cart)
         else pricing.refetch()
         refreshProducts()
         setError('root.server', { message: t('page.pricesChanged') })
@@ -656,7 +666,12 @@ function CheckoutForm({ defaultValues, isCheckingPrices, refreshProducts, settin
               )}
               {noDelivery && (
                 <p className="checkout__error" role="alert">
-                  {t('page.chooseCountry', { reason: serverCart?.shippingError ?? t('page.cantDeliver', { country: t(`common:countries.${shippingCountry}`, { defaultValue: shippingCountry }) }), email: settings.supportEmail ?? SITE.supportEmail })}
+                  <ContactMessage
+                    i18nKey="page.chooseCountry"
+                    email={settings.supportEmail}
+                    t={t}
+                    values={{ reason: serverCart?.shippingError ?? t('page.cantDeliver', { country: t(`common:countries.${shippingCountry}`, { defaultValue: shippingCountry }) }) }}
+                  />
                 </p>
               )}
             </section>

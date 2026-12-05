@@ -10,6 +10,7 @@ import { CATALOG_ROUTES, NAMED_ACTIONS, PRODUCT_PARTS, REVIEW_PARTS } from './ad
 import { laravelCatalogData } from './shop/adminCatalog.js'
 import {
   CUSTOMER_PARTS,
+  ORDER_PAYMENT_STATUSES,
   SALES_NAMED_ACTIONS,
   SALES_ROUTES,
   isReturnNumber,
@@ -18,7 +19,7 @@ import {
   listCustomersFromLaravel,
   updateCustomerInLaravel,
 } from './adminSalesApi.js'
-import { ADMIN, clearedCookies, notSignedIn, sessionCookies } from './session.js'
+import { ADMIN, clearedCookies, justRenewed, noteRenewed, notSignedIn, sessionCookies } from './session.js'
 // Phase 9: two-step sign-in, backups, stock alerts (adminSecurityApi.js).
 import { TWO_STEP_SESSION_ROUTES, matchSecurityRoute } from './adminSecurityApi.js'
 // Phase 10: PDFs, shipping table rates, gift cards (adminPhase10Api.js).
@@ -135,6 +136,8 @@ const MAX_PAGE = 100
 const SORTABLE = ['title', 'price', 'stock', 'rating']
 const PRODUCT_STATUSES = ['active', 'draft', 'archived']
 const ORDER_STATUSES = ['pending_payment', 'processing', 'shipped', 'delivered', 'cancelled']
+// Phase 31 (R35): what the orders grid may filter by: `closed` (refunded) too, and every payment status of the API's Order::PAYMENT_STATUSES.
+const ORDER_FILTER_STATUSES = [...ORDER_STATUSES, 'closed']
 
 /** Real products and orders need both the Laravel catalog and Laravel admin accounts (its token). */
 const realData = () => process.env.VITE_API_PROVIDER === 'laravel' && process.env.VITE_ACCOUNTS_BACKEND === 'laravel'
@@ -470,8 +473,8 @@ const ROUTES = {
       const { searchParams } = ctx.url
       const filters = {
         q: searchParams.get('q')?.trim().slice(0, 100),
-        status: oneOf(searchParams.get('status'), ORDER_STATUSES),
-        paymentStatus: oneOf(searchParams.get('paymentStatus'), ['paid', 'unpaid']),
+        status: oneOf(searchParams.get('status'), ORDER_FILTER_STATUSES),
+        paymentStatus: oneOf(searchParams.get('paymentStatus'), ORDER_PAYMENT_STATUSES),
         source: oneOf(searchParams.get('source'), ['storefront', 'admin']),
         // Phase 14: delivery zone, cash on delivery, phone confirmation.
         extra: { ...orderPhase14Filters(ctx.url), ...orderPhase18Filters(ctx.url) },
@@ -756,9 +759,11 @@ const SESSION_ROUTES = {
     const remember = cookies[ADMIN.remember] === '1'
     const result = await accounts().admin.refresh(cookies[ADMIN.refresh], remember, request)
     if (!result.ok) {
-      const ended = [400, 401, 403].includes(result.status)
+      // Phase 31 (R37): unless another tab just renewed with this same token (session.js).
+      const ended = [400, 401, 403].includes(result.status) && !justRenewed(cookies[ADMIN.refresh])
       return json(result.body, result.status, ended ? clearedCookies(ADMIN) : [])
     }
+    noteRenewed(cookies[ADMIN.refresh])
     return json({ ok: true }, 200, sessionCookies(result.tokens, remember, ADMIN))
   },
 

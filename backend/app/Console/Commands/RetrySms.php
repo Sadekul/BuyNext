@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\SmsMessage;
 use App\Services\Sms\Sms;
 use Illuminate\Console\Command;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Phase 20: sends failed texts again (scheduled every 10 minutes while SMS is
@@ -43,7 +44,11 @@ class RetrySms extends Command
 
         $sent = 0;
         foreach ($messages as $message) {
-            $sent += $sms->retry($message)->status === 'sent' ? 1 : 0;
+            try {
+                $sent += $sms->retry($message)->status === 'sent' ? 1 : 0;
+            } catch (ValidationException) {
+                // Phase 31 (R68): someone else (the Retry button) took this text a moment ago.
+            }
         }
         $this->info("Retried {$messages->count()} texts: {$sent} sent, ".($messages->count() - $sent).' still failing.');
 

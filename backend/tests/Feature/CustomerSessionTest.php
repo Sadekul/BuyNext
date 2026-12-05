@@ -62,7 +62,8 @@ class CustomerSessionTest extends TestCase
         $this->assertTrue($new['remember'], '"Keep me signed in" carries over');
         $this->getJson('/api/v1/me', $this->bearer($new['access_token']))->assertOk();
 
-        // The old pair stopped working.
+        // The old pair stopped working (Phase 31, R37: after the 30-second grace for a second tab).
+        $this->travel(31)->seconds();
         $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $tokens['refresh_token']])->assertUnauthorized();
         $this->app['auth']->forgetGuards();
         $this->getJson('/api/v1/me', $this->bearer($tokens['access_token']))->assertUnauthorized();

@@ -30,7 +30,8 @@ function TrackOrderPage() {
   const resultRef = useRef(null)
   // Phase 9: the order after the guest cancelled it here (until the next lookup).
   const [cancelled, setCancelled] = useState(null)
-  const lookup = useMutation({ mutationFn: lookupOrder, onSuccess: () => setCancelled(null) })
+  // Phase 31 (R34): a new search clears the order cancelled here before, so a failed search shows only its error.
+  const lookup = useMutation({ mutationFn: lookupOrder, onMutate: () => setCancelled(null) })
   const { settings } = useStoreSettings({ enabled: false }) // cached only: the order says itself whether it can be paid (canPay)
   const errors = hasSubmitted ? { number: validateNumber(values.number), email: validateEmail(values.email) } : {}
   const order = cancelled ?? lookup.data

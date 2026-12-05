@@ -341,8 +341,8 @@ export const CATALOG_ROUTES = {
 
   'GET products/export.csv': live(async (ctx) => {
     const file = await laravelFile(`/api/admin/v1/products/export.csv?${productFilters(ctx.url)}`, { token: ctx.token, request: ctx.request })
-    if (file.text === undefined) return json(failed(file).body, file.status)
-    return new Response(file.text, {
+    if (file.stream === undefined) return json(failed(file).body, file.status)
+    return new Response(file.stream, {
       status: 200,
       headers: {
         'Content-Type': file.contentType.startsWith('text/csv') ? file.contentType : 'text/csv; charset=utf-8',

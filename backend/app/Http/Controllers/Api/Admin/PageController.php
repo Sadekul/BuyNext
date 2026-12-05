@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PageResource;
 use App\Models\Page;
+use App\Rules\MaxBytes;
 use App\Services\Audit;
 use App\Services\HtmlSanitizer;
 use App\Support\TranslationInput;
@@ -117,7 +118,7 @@ class PageController extends Controller
         $data = $request->validate([
             'slug' => [$required, 'string', 'max:80', 'regex:'.Page::SLUG_PATTERN, Rule::unique('pages', 'slug')->ignore($page?->id)],
             'title' => [$required, 'string', 'max:160'],
-            'body' => [$required, 'string', 'max:'.HtmlSanitizer::MAX_LENGTH],
+            'body' => [$required, 'string', new MaxBytes(HtmlSanitizer::MAX_LENGTH)],
             'meta_title' => ['nullable', 'string', 'max:160'],
             'meta_description' => ['nullable', 'string', 'max:300'],
             'is_published' => ['sometimes', 'boolean'],

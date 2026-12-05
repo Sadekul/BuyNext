@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Rules\MaxBytes;
 use App\Services\HtmlSanitizer;
 use Illuminate\Database\Eloquent\Model;
 
@@ -22,7 +23,8 @@ final class TranslationInput
             'translations.bn' => ['sometimes', 'nullable', 'array:'.implode(',', array_keys($fields))],
         ];
         foreach ($fields as $field => $max) {
-            $rules["translations.bn.{$field}"] = ['sometimes', 'nullable', 'string', 'max:'.($max ?? HtmlSanitizer::MAX_LENGTH)];
+            // Phase 31 (R66): long HTML fields are limited by bytes (what the sanitizer cuts at), the others by characters.
+            $rules["translations.bn.{$field}"] = ['sometimes', 'nullable', 'string', $max === null ? new MaxBytes(HtmlSanitizer::MAX_LENGTH) : 'max:'.$max];
         }
 
         return $rules;

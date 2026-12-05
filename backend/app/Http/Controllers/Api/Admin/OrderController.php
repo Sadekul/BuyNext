@@ -341,7 +341,9 @@ class OrderController extends Controller
             ->when(isset($data['cod']) && $data['cod'] !== null, fn ($query) => filter_var($data['cod'], FILTER_VALIDATE_BOOLEAN)
                 ? $query->where('payment_method', 'cod') : $query->where('payment_method', '!=', 'cod'))
             ->when($data['confirmation_status'] ?? null, fn ($query, $status) => $query->where('confirmation_status', $status))
-            ->when($data['delivery_status'] ?? null, fn ($query, $status) => $query->whereHas('shipments', fn ($s) => $s->where('delivery_status', $status)));
+            ->when($data['delivery_status'] ?? null, fn ($query, $status) => $query->whereHas('shipments', fn ($s) => $s->where('delivery_status', $status)
+                // Phase 31 (R51): the order's NEWEST parcel (the one the Delivery column shows), not any parcel.
+                ->whereRaw('shipments.id = (select max(latest.id) from shipments as latest where latest.order_id = shipments.order_id)')));
     }
 
     private function find(string $number): ?Order

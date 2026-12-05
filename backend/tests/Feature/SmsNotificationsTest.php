@@ -17,6 +17,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 use Tests\Feature\Concerns\BangladeshAddresses;
 use Tests\Feature\Concerns\PlacesOrders;
 use Tests\TestCase;
@@ -638,5 +639,79 @@ class SmsNotificationsTest extends TestCase
         $row('ssl_wireless', 400);
         $this->artisan('model:prune', ['--model' => [SmsMessage::class]])->assertSuccessful();
         $this->assertSame([$keepLog->id, $keepReal->id], SmsMessage::orderBy('id')->pluck('id')->all());
+    }
+
+    /*
+     * Phase 31 (R68): Retry claims the row first, and skips texts that no longer make sense.
+     */
+
+    private function failedConfirmText(): array
+    {
+        app(Settings::class)->put(['cod_require_confirmation' => true]);
+        $this->on(['sms_provider' => 'ssl_wireless']);
+        $this->sslAnswer = ['status' => 'FAILED', 'error_message' => 'Low balance'];
+        $number = $this->codOrder();
+        $failed = $this->text($number, 'cod_confirm_request');
+        $this->assertSame('failed', $failed->status);
+        $this->sslAnswer = null;
+        $this->sent = [];
+
+        return [Order::where('number', $number)->sole(), $failed];
+    }
+
+    public function test_r68_two_retries_of_one_text_send_it_once(): void
+    {
+        [$order, $failed] = $this->failedConfirmText();
+        $stale = SmsMessage::find($failed->id); // the scheduler's copy, read while the text was still "failed"
+
+        $this->admin('POST', "/api/admin/v1/sms/messages/{$failed->id}/retry")->assertOk()->assertJsonPath('data.status', 'sent');
+        $this->assertCount(1, $this->sent);
+
+        // The other claimer still holds a "failed" copy: the row is no longer failed, so it sends nothing.
+        $this->expectException(ValidationException::class);
+        try {
+            app(Sms::class)->retry($stale);
+        } finally {
+            $this->assertCount(1, $this->sent, 'one text, one link');
+            $this->assertSame(2, $failed->fresh()->attempts);
+        }
+    }
+
+    public function test_r68_a_row_already_being_sent_is_not_claimed_again(): void
+    {
+        [$order, $failed] = $this->failedConfirmText();
+        $stale = SmsMessage::find($failed->id);
+        SmsMessage::whereKey($failed->id)->update(['status' => 'sending']);
+
+        try {
+            app(Sms::class)->retry($stale);
+            $this->fail('A text being sent must not be claimed again.');
+        } catch (ValidationException) {
+        }
+        $this->assertSame([], $this->sent);
+        $this->assertSame('sending', $failed->fresh()->status);
+    }
+
+    public function test_r68_a_confirm_text_is_skipped_once_the_order_is_confirmed_or_cancelled(): void
+    {
+        [$order, $failed] = $this->failedConfirmText();
+        $order->forceFill(['confirmation_status' => 'confirmed'])->save(); // staff confirmed it by phone
+
+        $this->admin('POST', "/api/admin/v1/sms/messages/{$failed->id}/retry")->assertOk()->assertJsonPath('data.status', 'skipped');
+        $this->assertSame([], $this->sent);
+        $this->assertSame('Skipped: the order no longer waits for confirmation.', $failed->fresh()->error);
+        // The scheduled retry leaves it alone from now on.
+        $this->artisan('buynest:sms:retry')->expectsOutputToContain('No failed texts to retry.')->assertSuccessful();
+        $this->assertSame([], $this->sent);
+    }
+
+    public function test_r68_no_text_is_sent_for_a_cancelled_order(): void
+    {
+        [$order, $failed] = $this->failedConfirmText();
+        $order->forceFill(['status' => 'cancelled'])->save();
+
+        $this->admin('POST', "/api/admin/v1/sms/messages/{$failed->id}/retry")->assertOk()->assertJsonPath('data.status', 'skipped');
+        $this->assertSame('Skipped: the order was cancelled.', $failed->fresh()->error);
+        $this->assertSame([], $this->sent);
     }
 }

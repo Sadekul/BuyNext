@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Rules\MaxBytes;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizer as SymfonySanitizer;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 
@@ -58,6 +60,11 @@ class HtmlSanitizer
 
     public function clean(string $html): string
     {
+        // Phase 31 (R66): never cut a text silently (the library stops at the limit and drops the rest): refuse it.
+        if (strlen($html) > self::MAX_LENGTH) {
+            throw ValidationException::withMessages(['body' => MaxBytes::message(strlen($html), self::MAX_LENGTH)]);
+        }
+
         return trim($this->sanitizer->sanitize($html));
     }
 }

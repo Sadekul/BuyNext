@@ -368,6 +368,8 @@ export function customerFilters(url) {
 }
 
 /** ?q&status&paymentStatus (+ phase 14's and phase 18's filters) of the order grid. */
+// Phase 31 (R35): every payment status of the API's Order::PAYMENT_STATUSES (the grid in adminApi.js uses it too).
+export const ORDER_PAYMENT_STATUSES = ['unpaid', 'review', 'paid', 'partially_refunded', 'refunded', 'partially_paid']
 const ORDER_STATUSES = ['pending_payment', 'processing', 'shipped', 'delivered', 'cancelled', 'closed']
 function orderFilters(url) {
   const params = new URLSearchParams()
@@ -377,7 +379,7 @@ function orderFilters(url) {
   const source = url.searchParams.get('source')
   if (q) params.set('search', q)
   if (ORDER_STATUSES.includes(status)) params.set('status', status)
-  if (['paid', 'unpaid'].includes(payment)) params.set('payment_status', payment)
+  if (ORDER_PAYMENT_STATUSES.includes(payment)) params.set('payment_status', payment)
   if (['storefront', 'admin'].includes(source)) params.set('source', source)
   // Phase 14: delivery zone, cash on delivery, phone confirmation.
   for (const [key, value] of Object.entries(orderPhase14Filters(url))) params.set(key, value)
@@ -395,8 +397,8 @@ function downloadName(disposition, fallback) {
 /** A CSV download from the API, passed on with its type and a safe file name. */
 async function csvFile(ctx, path, fallbackName) {
   const file = await laravelFile(path, { token: ctx.token, request: ctx.request })
-  if (file.text === undefined) return json(failed(file).body, file.status)
-  return new Response(file.text, {
+  if (file.stream === undefined) return json(failed(file).body, file.status)
+  return new Response(file.stream, {
     status: 200,
     headers: {
       'Content-Type': file.contentType.startsWith('text/csv') ? file.contentType : 'text/csv; charset=utf-8',

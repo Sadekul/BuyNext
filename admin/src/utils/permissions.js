@@ -105,7 +105,9 @@ export const PERMISSION_LABELS = {
   // Phase 21.
   'cash.manage': 'Record courier payments',
 }
-export const permissionLabel = (key) => PERMISSION_LABELS[key] ?? key
+// A route that lets either of two permissions in names both ("products.edit|products.delete", phase 31 R50).
+export const permissionLabel = (key) =>
+  PERMISSION_LABELS[key] ?? (key?.includes('|') ? key.split('|').map((part) => PERMISSION_LABELS[part] ?? part).join(' or ') : key)
 
 /*
  * The sidebar, grouped like Magento's admin. `permission` hides an entry the

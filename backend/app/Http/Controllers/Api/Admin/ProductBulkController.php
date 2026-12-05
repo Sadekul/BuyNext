@@ -18,7 +18,8 @@ use Illuminate\Validation\ValidationException;
  * Mass actions on the product grid (Magento's "Actions" dropdown):
  * POST /api/admin/v1/products/bulk { ids: [1..200], action, value? }
  *
- * The route needs products.edit; `delete` also needs products.delete.
+ * Phase 31 (R50): permission per action: `delete` needs products.delete (and only that),
+ * every other action needs products.edit.
  * All or nothing, in one transaction, with one audit entry per product.
  * Answer: { data: { updated, skipped: [{ id, reason }] } }.
  */
@@ -56,8 +57,9 @@ class ProductBulkController extends Controller
         ]);
 
         $admin = $request->user();
-        if ($data['action'] === 'delete' && (! $admin instanceof Admin || ! $admin->hasPermission('products.delete'))) {
-            return response()->json(['message' => 'Your role doesn\'t allow this.', 'code' => 'permission_denied', 'permission' => 'products.delete'], 403);
+        $needed = $data['action'] === 'delete' ? 'products.delete' : 'products.edit';
+        if (! $admin instanceof Admin || ! $admin->hasPermission($needed)) {
+            return response()->json(['message' => 'Your role doesn\'t allow this.', 'code' => 'permission_denied', 'permission' => $needed], 403);
         }
 
         $ids = array_map('intval', $data['ids']);

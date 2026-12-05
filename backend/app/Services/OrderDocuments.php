@@ -47,11 +47,19 @@ class OrderDocuments
             throw ValidationException::withMessages([$errorKey => $problem]);
         }
 
-        $order->load('items');
+        $order->load(['items', 'creditMemos.items']);
         // Phase 10 (part B): gift card lines took no stock, so they give none back.
+        // Phase 31 (R45): units an earlier refund (credit memo with "Restock") already put back are not put back twice.
+        $restocked = [];
+        foreach ($order->creditMemos->where('restocked', true) as $memo) {
+            foreach ($memo->items as $line) {
+                $restocked[$line->order_item_id] = ($restocked[$line->order_item_id] ?? 0) + $line->quantity;
+            }
+        }
         $this->inventory->restock($order->items->reject(fn ($item) => $item->isGiftCard())->map(fn ($item) => [
-            'product_id' => $item->product_id, 'variant_id' => $item->variant_id, 'quantity' => $item->quantity,
-        ])->all(), withTrashed: true);
+            'product_id' => $item->product_id, 'variant_id' => $item->variant_id,
+            'quantity' => max(0, $item->quantity - ($restocked[$item->id] ?? 0)),
+        ])->filter(fn ($line) => $line['quantity'] > 0)->values()->all(), withTrashed: true);
         Coupon::releaseFor($order);
         // Phase 10 (part B): a redeemed gift card gets its amount back.
         app(GiftCards::class)->release($order);

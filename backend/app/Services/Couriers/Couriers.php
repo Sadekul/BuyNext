@@ -415,7 +415,12 @@ class Couriers
             $newMessage = $message !== null && $message !== $fresh->events()->reorder()->latest('id')->value('message');
 
             if (! $statusChanged && ! $newMessage) {
-                $fresh->forceFill(['last_synced_at' => $now])->save();
+                // Phase 31 (R67): a different fee (or collected amount) is worth saving even without a status change (no timeline event).
+                $fresh->forceFill([
+                    'courier_fee_cents' => $result->feeCents ?? $fresh->courier_fee_cents,
+                    'collected_cents' => $result->collectedCents ?? $fresh->collected_cents,
+                    'last_synced_at' => $now,
+                ])->save();
 
                 return false;
             }

@@ -46,7 +46,7 @@ class GiftCardReceivedMail extends Mailable
             'amount' => $this->card->initial_balance,
             'code' => GiftCards::format($this->code),
             'message' => $this->card->message ? EmailBlocks::paragraph('“'.$this->card->message.'”') : '',
-            'expires' => $this->card->expires_at ? __('It can be used until :date.', ['date' => Locale::isBangla() ? Locale::date($this->card->expires_at) : $this->card->expires_at->format('F j, Y')]) : __('It doesn’t expire.'),
+            'expires' => $this->card->expires_at ? __('It can be used until :date.', ['date' => Locale::isBangla() ? Locale::date($this->card->expires_at) : Locale::inStoreTimezone($this->card->expires_at)->format('F j, Y')]) : __('It doesn’t expire.'),
             'shop_url' => $shop,
             'button' => EmailBlocks::button($shop, __('Start shopping')),
         ];

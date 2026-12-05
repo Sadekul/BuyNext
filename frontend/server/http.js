@@ -5,6 +5,7 @@
  * Web standard Request/Response only, so it runs on Node, Vercel, and Netlify.
  */
 
+import { isIP } from 'node:net'
 import { languageHeaders, serverMessage } from './i18n.js'
 
 export const UPSTREAM = 'https://dummyjson.com'
@@ -72,16 +73,25 @@ export const upstream = (path, options = {}) => callJson(`${UPSTREAM}${path}`, o
  * the per-visitor limits (gift card code guessing, sign-in tries).
  *   Vercel  (VERCEL set):  x-real-ip, else the first x-forwarded-for entry (Vercel writes both)
  *   Netlify (NETLIFY set, or the Netlify runtime's global): x-nf-client-connection-ip
+ *   behind the demo tunnel (BUYNEST_BEHIND_TUNNEL set by demo.sh, phase 31, R40): cf-connecting-ip, which
+ *                  Cloudflare writes with the real visitor's address (the connection itself is always
+ *                  cloudflared on this computer). Never trusted unless that flag is set
  *   anywhere else: x-real-ip, which the dev and preview servers (vite.config.js) fill from the
  *                  connection after removing every address header the browser sent
  */
 const onVercel = () => Boolean(process.env.VERCEL)
 const onNetlify = () => Boolean(process.env.NETLIFY) || typeof globalThis.Netlify === 'object'
+export const behindTunnel = () => process.env.BUYNEST_BEHIND_TUNNEL === '1'
+export const isIp = (value) => isIP(value) !== 0
 const firstAddress = (value) => value?.split(',')[0].trim() || null
 
 export function clientIp(request) {
   const headers = request?.headers
   if (!headers) return null
+  if (behindTunnel()) {
+    const visitor = firstAddress(headers.get('cf-connecting-ip'))
+    if (visitor && isIp(visitor)) return visitor
+  }
   if (onVercel()) return firstAddress(headers.get('x-real-ip')) ?? firstAddress(headers.get('x-forwarded-for'))
   if (onNetlify()) return firstAddress(headers.get('x-nf-client-connection-ip'))
   return firstAddress(headers.get('x-real-ip'))
@@ -110,22 +120,54 @@ export function laravel(path, { request, language, ...options } = {}) {
 }
 
 /**
- * A GET to the Laravel API whose answer isn't JSON (the report CSV files).
- * Resolves to { status, contentType, disposition, text } on success, or
- * { status, data } (parsed JSON error) like laravel().
+ * A GET to the Laravel API whose answer isn't JSON (the CSV exports, the sitemap).
+ * Success → { status, contentType, disposition, stream }: the API's own body, handed on as it arrives
+ * (phase 31, R28: a big export is never read into memory here; the 30-second limit applies to the
+ * first byte, not to the whole file). With `asText: true` (the small sitemap) → { …, text }.
+ * Failure → { status, data } (parsed JSON error) like laravel().
  */
-export async function laravelFile(path, { token, request } = {}) {
+export async function laravelFile(path, { token, request, asText = false } = {}) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30_000)
   try {
     const response = await fetch(`${laravelBase()}${path}`, {
       headers: { Accept: 'text/csv, application/json', ...(token && { Authorization: `Bearer ${token}` }), ...languageHeaders(request, path), ...bffHeaders(request) },
-      signal: AbortSignal.timeout(30_000),
+      signal: controller.signal,
     })
+    clearTimeout(timer) // the first byte (the headers) arrived in time
     const contentType = response.headers.get('content-type') ?? ''
-    if (!response.ok || contentType.includes('application/json')) return { status: response.ok ? 502 : response.status, data: await response.json().catch(() => ({})) }
-    return { status: response.status, contentType, disposition: response.headers.get('content-disposition'), text: await response.text() }
+    if (!response.ok || contentType.includes('application/json') || !response.body) {
+      return { status: response.ok ? 502 : response.status, data: await response.json().catch(() => ({})) }
+    }
+    const file = { status: response.status, contentType, disposition: response.headers.get('content-disposition') }
+    return asText ? { ...file, text: await response.text() } : { ...file, stream: response.body }
   } catch {
+    clearTimeout(timer)
     return { status: 502, data: { message: serverMessage(request, 'unreachable') } }
   }
+}
+
+/** A CSV stream that starts with a UTF-8 byte-order mark (Excel reads Bangla names right); one that has it is left alone. */
+export function withBom(stream) {
+  const reader = stream.getReader()
+  let started = false
+  return new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read()
+      if (done) {
+        if (!started) controller.enqueue(new Uint8Array([0xef, 0xbb, 0xbf]))
+        controller.close()
+        return
+      }
+      if (!started) {
+        started = true
+        const has = value.length >= 3 && value[0] === 0xef && value[1] === 0xbb && value[2] === 0xbf
+        if (!has) controller.enqueue(new Uint8Array([0xef, 0xbb, 0xbf]))
+      }
+      controller.enqueue(value)
+    },
+    cancel: (reason) => reader.cancel(reason),
+  })
 }
 
 /**

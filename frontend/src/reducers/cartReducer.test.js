@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lineNotice } from '../utils/cartNotice'
 import { CART_ACTIONS, EMPTY_CART, cartReducer, sanitizeCart } from './cartReducer'
 import { iphone13, galaxyS8, tennisRacket } from '../test/fixtures'
 
@@ -85,7 +86,9 @@ describe('cartReducer', () => {
 
     it('reports a price change with old and new sale prices', () => {
       const line = refresh([{ ...iphone13, price: 999.99 }]).items[0]
-      expect(line.notice).toBe('Price changed from $996.92 to $906.29.')
+      // Phase 31 (R30): the note is kept as numbers and written when shown (this test used to expect the saved text).
+      expect(line.priceNotice).toEqual({ from: 996.92, to: 906.29 })
+      expect(lineNotice(line)).toBe('Price changed from $996.92 to $906.29.')
     })
 
     it('flags products missing from the API and out-of-stock products', () => {

@@ -18,7 +18,7 @@ import { MAX_TEMPLATE, SMS_EVENTS, SMS_LOCALES, SMS_PROVIDERS, SMS_STATUSES, lar
  *   POST   /api/admin/sms/test                 { to (a Bangladeshi mobile), body? } → { message }
  *   GET    /api/admin/sms/messages?status&event (or test)&q&limit&skip
  *                                              → { messages: [{ id, order: { number }|null, event|null (a test), to, body, locale, segments,
- *                                                encoding: gsm|unicode, provider, status: queued|sent|failed, error, attempts, sentAt, createdAt }], total }
+ *                                                encoding: gsm|unicode, provider, status: queued|sending|sent|failed|skipped, error, attempts, sentAt, createdAt }], total }
  *   POST   /api/admin/sms/messages/:id/retry   → { message } (a failed text, at most 5 attempts)
  *
  * The order page's texts ride on GET orders/:number (shop/admin.js): sms: [{ id|null, event, status, to, sentAt, createdAt, error }].

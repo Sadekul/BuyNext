@@ -10,6 +10,7 @@ use App\Services\Audit;
 use App\Services\CatalogRules;
 use App\Services\Pricing;
 use App\Support\CategoryTree;
+use App\Support\Currency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -179,7 +180,7 @@ class CatalogRuleController extends Controller
             if ($action === 'percent' && ($amount < 0.01 || $amount > 100)) {
                 $errors['amount'] = 'A percent discount is between 0.01 and 100.';
             } elseif ($action === 'fixed' && $amount <= 0) {
-                $errors['amount'] = 'A fixed discount must be more than $0.00.';
+                $errors['amount'] = 'A fixed discount must be more than '.Currency::formatCents(0).'.';
             }
         }
         $startsAt = array_key_exists('starts_at', $data) ? $data['starts_at'] : $rule?->starts_at;

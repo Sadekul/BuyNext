@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { handleApiRequest } from './server/api.js'
+import { behindTunnel, isIp } from './server/http.js'
 import { handleMediaRequest } from './server/mediaApi.js'
 import { handleSeoRequest } from './server/seoApi.js'
 import { DEMO_HOSTS, demoGateMiddleware } from './server/demoGate.js'
@@ -123,7 +124,11 @@ async function serveRequest(handler, req, res) {
   const headers = Object.entries(req.headers)
     .filter(([name]) => !CLIENT_IP_HEADERS.includes(name))
     .flatMap(([name, value]) => (Array.isArray(value) ? value.map((item) => [name, item]) : [[name, value]]))
-  if (req.socket.remoteAddress) headers.push(['x-real-ip', req.socket.remoteAddress.replace(/^::ffff:/, '')])
+  // Phase 31 (R40): behind the demo tunnel (demo.sh sets BUYNEST_BEHIND_TUNNEL) the connection is always
+  // cloudflared on this computer; Cloudflare puts the real visitor in cf-connecting-ip. Only then is it trusted.
+  const visitor = behindTunnel() ? req.headers['cf-connecting-ip']?.split(',')[0].trim() : undefined
+  const address = visitor && isIp(visitor) ? visitor : req.socket.remoteAddress?.replace(/^::ffff:/, '')
+  if (address) headers.push(['x-real-ip', address])
   const request = new Request(`http://${req.headers.host}${req.originalUrl ?? req.url}`, {
     method: req.method,
     headers,
@@ -182,8 +187,8 @@ export function buildContentSecurityPolicy({ apiOrigin = '', analytics = '' } = 
   return [
     "default-src 'self'",
     `script-src 'self' ${extra(GA4_CSP.script)}`,
-    "style-src 'self' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    "style-src 'self'",
+    "font-src 'self'",
     // Product photos: the catalog imported into Laravel keeps DummyJSON's CDN addresses;
     // photos uploaded in the admin come from this site's own /media/* (server/mediaApi.js), covered by 'self'.
     `img-src 'self' data: https://cdn.dummyjson.com ${apiOrigin} ${extra(GA4_CSP.img)}`,

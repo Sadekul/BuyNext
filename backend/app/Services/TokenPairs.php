@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Admin;
 use App\Models\Customer;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 
@@ -30,6 +31,9 @@ class TokenPairs
 
     /** Phase 9 (part A): the ability of a limited admin access token, and the pair's scope names. */
     public const SETUP_ABILITY = 'admin:setup';
+
+    /** Phase 31 (R37): how long a just-swapped refresh token may be used once more. */
+    public const GRACE_SECONDS = 30;
 
     public const SCOPE_FULL = 'full';
 
@@ -94,12 +98,62 @@ class TokenPairs
         }
 
         $remember = $token->can('remember');
-        $this->revokePairOf($token);
+        // Phase 31 (R37): two tabs renewing at the same moment send the same refresh token. The first swap keeps
+        // the old refresh token for GRACE_SECONDS (marked "swapped:<time>"); it may be used ONCE more, and then
+        // gets its own new pair. A second reuse, or any reuse after the grace, is refused as before.
+        $swappedAt = $this->swappedAt($token);
+        if ($swappedAt !== null) {
+            if (now()->timestamp - $swappedAt > self::GRACE_SECONDS || PersonalAccessToken::whereKey($token->id)->delete() !== 1) {
+                $token->delete();
+
+                return null;
+            }
+            Log::info('Refresh token reused within the grace period; a second pair was issued.', ['account' => $account->getKey(), 'kind' => $kind]);
+        } else {
+            $claimed = $this->claimForSwap($token);
+            if (! $claimed) {
+                // Another request swapped it a moment ago: this one is the grace use.
+                return $this->refresh($plainRefreshToken, $kind);
+            }
+        }
         // Phase 9 (part A): a limited pair stays limited until two-step sign-in is set up (or no longer required).
         $limited = in_array('setup', $token->abilities ?? [], true) && $account instanceof Admin
             && app(TwoFactor::class)->setupRequired($account);
 
         return $this->issue($account, $remember, $limited);
+    }
+
+    /** Phase 31 (R37): when the refresh token was swapped (unix time), or null if it has not been. */
+    private function swappedAt(PersonalAccessToken $token): ?int
+    {
+        foreach ($token->abilities ?? [] as $ability) {
+            if (str_starts_with($ability, 'swapped:')) {
+                return (int) substr($ability, 8);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Phase 31 (R37): the first swap. Removes the pair's access token and marks the refresh token as swapped
+     * (kept for the grace period). Only one request can win the marking.
+     */
+    private function claimForSwap(PersonalAccessToken $token): bool
+    {
+        $pair = Str::after($token->name, ':');
+        $abilities = [...($token->abilities ?? []), 'swapped:'.now()->timestamp];
+        $won = PersonalAccessToken::whereKey($token->id)
+            ->where('abilities', 'not like', '%swapped:%')
+            ->update([
+                'abilities' => json_encode($abilities),
+                'expires_at' => now()->addSeconds(self::GRACE_SECONDS),
+            ]) === 1;
+        if ($won) {
+            $token->tokenable->tokens()->where('name', 'like', '%:'.$pair)->where('id', '!=', $token->id)->delete();
+        }
+
+        return $won;
     }
 
     /** Signs out one device: the access token in use and its refresh token. */

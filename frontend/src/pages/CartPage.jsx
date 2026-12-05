@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { lineNotice } from '../utils/cartNotice'
 import { useQuery } from '@tanstack/react-query'
 import { LuShoppingBag } from 'react-icons/lu'
 import CartLineItem from '../components/cart/CartLineItem'
@@ -37,13 +38,14 @@ function CartPage() {
     ...cartPricingQuery(
       { items: cart.items, couponCode: cart.couponCode, shippingMethod: cart.totals.requiresShipping ? defaultShippingMethodId(settings) : null },
       isAuthenticated ? authorizedRequest : undefined,
+      isAuthenticated ? user?.id : null, // Phase 31 (R31): the price check is cached per customer
     ),
     enabled: REAL_SHOP && cart.items.length > 0 && status !== 'checking',
   })
   const totals = REAL_SHOP ? withServerPricing(cart.totals, pricing.data) : cart.totals
   const problems = REAL_SHOP ? (pricing.data?.problems ?? []) : []
   const { unavailableCount, canCheckout } = cart.totals
-  const changedCount = cart.items.filter((item) => item.notice).length
+  const changedCount = cart.items.filter((item) => lineNotice(item)).length
   // The server's line for each item (its prices include a customer group's discount).
   const pricedLine = (item) => pricing.data?.lines.find((line) => cartLineKey(line) === cartLineKey(item))
   // Phase 11: "Customers also bought" (the admin's cross-sells for these products; none in the demo).

@@ -53,7 +53,7 @@ export const invoiceQuery = (userId, number, invoice, authorizedRequest) =>
  * lines, coupon, or delivery method change. The key holds only ids and
  * quantities, so a refreshed product snapshot doesn't trigger a new request.
  */
-export const cartPricingKey = ({ items, couponCode, shippingMethod, email, country, giftCardCode, rewardPoints, place, paymentMethod }) => [
+export const cartPricingKey = ({ items, couponCode, shippingMethod, email, country, giftCardCode, rewardPoints, place, paymentMethod }, userId = null) => [
   'cart-pricing',
   // A gift card line (phase 10) is "<product>g<line id>x<quantity>": its amount and recipient are part of the id.
   items
@@ -70,6 +70,9 @@ export const cartPricingKey = ({ items, couponCode, shippingMethod, email, count
   // fee and limits), only when sent, so every other key stays the same.
   ...(place?.areaId ? [`area:${place.areaId}`] : []),
   ...(paymentMethod ? [`pay:${paymentMethod}`] : []),
+  // Phase 31 (R31): whose price check this is. A guest's answer (no group discount, no points) must never
+  // be shown to the customer who signs in a moment later, nor the customer's to the next guest.
+  userId ? `user:${userId}` : 'guest',
 ]
 
 /**
@@ -77,9 +80,9 @@ export const cartPricingKey = ({ items, couponCode, shippingMethod, email, count
  * (an hour with the tab open) is renewed and the cart priced again for the customer, instead of
  * as a guest (no group discount, no points, then "prices changed" at checkout). Guests: none.
  */
-export const cartPricingQuery = (input, authorizedRequest) =>
+export const cartPricingQuery = (input, authorizedRequest, userId = null) =>
   queryOptions({
-    queryKey: cartPricingKey(input),
+    queryKey: cartPricingKey(input, userId),
     queryFn: ({ signal }) => (authorizedRequest ? authorizedRequest(() => validateCart(input, { signal })) : validateCart(input, { signal })),
     placeholderData: keepPreviousData, // keep the last total on screen while the next one loads
     staleTime: 30_000,

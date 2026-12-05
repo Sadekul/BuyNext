@@ -10,6 +10,7 @@ use App\Support\CategoryTree;
 use App\Support\Currency;
 use App\Support\Locale;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The ONE place where money is calculated: cart/validate, checkout, and tests
@@ -142,6 +143,8 @@ class Pricing
         $charged = array_filter($lines, fn ($line) => $line['available']);
         $itemCount = array_sum(array_column($charged, 'quantity'));
         $subtotal = array_sum(array_column($charged, 'line_cents'));
+        // Phase 31 (R47): the order money columns hold at most 99,999,999.99; a bigger line or cart is a clear 422, never a database error.
+        $this->guardOrderSize(array_column($charged, 'line_cents'), $subtotal);
         $groupDiscount = array_sum(array_map(fn ($line) => ($line['base_sale_cents'] - $line['sale_cents']) * $line['quantity'], $charged));
         // Phase 10 (part B): gift card lines get no discounts, no tax, no shipping, and don't count toward coupon
         // minimums or the free-shipping threshold; "merchandise" below is everything else.
@@ -206,6 +209,7 @@ class Pricing
         $feeCents = $itemCount > 0 ? $this->cod->feeCents() : 0;
         $codFee = $paymentMethod === 'cod' ? $feeCents : 0;
         $total += $codFee;
+        $this->guardOrderSize([], $total);
 
         // Phase 11: reward points pay first (up to max_percent of the total, never for gift card lines), with the customer row locked at checkout.
         [$rewards, $points, $pointsCents, $pointsError] = $itemCount > 0
@@ -384,6 +388,19 @@ class Pricing
         $query = ProductVariant::whereIn('id', $ids)->orderBy('id');
 
         return ($lock ? $query->lockForUpdate() : $query)->get()->keyBy('id');
+    }
+
+    /** Phase 31 (R47): what one order (and each of its money columns, decimal(10,2)) can hold, in cents. */
+    public const MAX_ORDER_CENTS = 9_999_999_999;
+
+    /** Phase 31 (R47): 422 with the same text in `message` and `errors.cart` when a line or the order is too large. */
+    private function guardOrderSize(array $lineCents, int $totalCents): void
+    {
+        if ($totalCents > self::MAX_ORDER_CENTS || ($lineCents !== [] && max($lineCents) > self::MAX_ORDER_CENTS)) {
+            throw ValidationException::withMessages(['cart' => __('This order is too large: one order can be at most :amount.', [
+                'amount' => Currency::formatCents(self::MAX_ORDER_CENTS, null, Locale::isBangla() ? Locale::current() : null),
+            ])]);
+        }
     }
 
     /** Problems that make a line unavailable (not charged); stock and minimum problems still price the line. */

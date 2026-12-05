@@ -38,9 +38,29 @@ export const DEFAULT_STORE_CURRENCY = KNOWN_CURRENCIES.USD
 
 let available = []
 let chosenCode = readChoice()
-let store = DEFAULT_STORE_CURRENCY
+let store = readRememberedStore() ?? DEFAULT_STORE_CURRENCY
 let snapshot = buildSnapshot()
 const listeners = new Set()
+
+/**
+ * Phase 31 (R30): what the store looked like at the last visit ({ currency, banglaDigits }), so a new page
+ * load writes prices in the store's own currency from the first paint, not in dollars until the settings
+ * arrive (or for the whole visit, if they never do). The settings answer always wins and is saved here.
+ */
+function readRememberedStore() {
+  const saved = readJson(STORAGE_KEYS.storeLook, null)
+  return sanitizeStoreCurrency(saved?.currency)
+}
+
+/** Remembers the store's currency and digit setting for the next visit (called once the settings load). */
+export function rememberStoreLook(banglaDigits) {
+  writeJson(STORAGE_KEYS.storeLook, { currency: { code: store.code, symbol: store.symbol, decimals: store.decimals }, banglaDigits: banglaDigits !== false })
+}
+
+/** The remembered digit setting (true unless the store had turned Bangla digits off). */
+export function rememberedBanglaDigits() {
+  return readJson(STORAGE_KEYS.storeLook, null)?.banglaDigits !== false
+}
 
 function readChoice() {
   const value = readJson(STORAGE_KEYS.currency, null)

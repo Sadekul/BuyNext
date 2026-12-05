@@ -164,7 +164,17 @@ const reply = (result, status) => (result.ok ? json(result.data, status ?? resul
 
 const ROUTES = {
   async 'POST cart/validate'({ request, cookies }) {
-    return reply(await laravelShop.validateCart(await readBody(request), cookies[CUSTOMER.access], request))
+    const body = await readBody(request)
+    const result = await laravelShop.validateCart(body, cookies[CUSTOMER.access], request)
+    // Phase 31 (R39): the API refused the session cookie and there is no refresh cookie to renew it with
+    // (a sign-out that never arrived, a failed renewal): the shopper is a guest now. Drop the dead
+    // customer cookies in this answer and price the cart as a guest. (With a refresh cookie the 401 stays:
+    // the browser renews and asks again, phase 28's R10.)
+    if (!result.ok && result.status === 401 && cookies[CUSTOMER.access] && !cookies[CUSTOMER.refresh]) {
+      const guest = await laravelShop.validateCart(body, undefined, request)
+      return guest.ok ? json(guest.data, guest.status, clearedCookies(CUSTOMER)) : json(guest.body, guest.status, clearedCookies(CUSTOMER))
+    }
+    return reply(result)
   },
 
   async 'POST orders'({ request, cookies }) {
