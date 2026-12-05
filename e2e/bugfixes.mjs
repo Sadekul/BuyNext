@@ -59,7 +59,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ADMIN_USER, BASE, LARAVEL, LARAVEL_URL, SHOPPER, adminSignIn, axeViolations, launch, reporter, storefrontSignIn, visible, watchErrors } from './lib.mjs'
+import { ADMIN_USER, BASE, LARAVEL, LARAVEL_URL, SHOPPER, adminSignIn, axeViolations, forceSmsTestMode, launch, reporter, storefrontSignIn, visible, watchErrors } from './lib.mjs'
 
 const report = reporter(
   'bugfixes: phases 26, 28 and 29 (product saves keep the stock, Sales staff phone orders, staff managers can’t raise their own power; CSV delivery filter, Delivery zones for viewers, the invoice phone, taka gift cards; provider refunds of returns, imports keep the stock, status-only roles can’t mark paid)',
@@ -122,6 +122,7 @@ const api = async (path, { method = 'GET', token, body } = {}) => {
 const errors = []
 let owner = null
 let browser = null
+let restoreSms = async () => {}
 // product: { id, name, stock }; phase 28: viewerId, supportPhone ({ value } as it was), giftCard ({ id, amounts, min, max } as it was).
 // Phase 29: orders (throwaway order numbers), returns, providerOrder (the R48 order with SSLCommerz fields), stock ([{ id, stock }] as at the start), statusRoleId, statusAdminId.
 const made = {
@@ -144,6 +145,7 @@ try {
   owner = (await api('/api/admin/v1/auth/login', { method: 'POST', body: { email: ADMIN_USER.email, password: ADMIN_USER.password } })).body?.data?.tokens?.access_token
   if (!owner) throw new Error('the demo Owner could not sign in to the API')
   await cleanLeftovers()
+  restoreSms = await forceSmsTestMode() // phase 30 (R56): no real text from test orders
   browser = await launch()
   await runChecks()
   await runPhase28Checks()
@@ -153,6 +155,7 @@ try {
 } finally {
   await cleanup().catch((error) => log(false, `cleanup failed: ${error.message.split('\n')[0]}`))
   await browser?.close().catch(() => {})
+  await restoreSms().catch(() => {})
   log(errors.length === 0, `no page errors ${JSON.stringify(errors)}`)
   report.done()
 }

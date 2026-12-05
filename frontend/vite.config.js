@@ -86,44 +86,61 @@ function loadServerEnv(mode) {
  */
 const MAX_DEV_BODY_BYTES = 61 * 1024 * 1024
 
-function apiServices() {
-  const middleware = (handler) => async (req, res) => {
-    // Same cap as the largest production route (product photo uploads, 60 MB),
-    // so a huge request can't fill the dev server's memory.
-    const chunks = []
-    let size = 0
-    for await (const chunk of req) {
-      size += chunk.length
-      if (size > MAX_DEV_BODY_BYTES) {
-        res.statusCode = 413
-        res.setHeader('content-type', 'application/json')
-        res.end(JSON.stringify({ message: 'That upload is too large.' }))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
+export const serviceMiddleware = (handler) => async (req, res) => {
+  // Phase 30 (R36): one bad request must not stop the server: any error becomes a JSON 500.
+  try {
+    await serveRequest(handler, req, res)
+  } catch (error) {
+    // The visitor gets a plain message; the details go to this server's own console only.
+    console.error(`[store server] ${req.method} ${req.url?.split('?')[0]} failed:`, error)
+    if (!res.headersSent) {
+      res.statusCode = 500
+      res.setHeader('content-type', 'application/json')
     }
-    const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined
-    // The visitor's address comes from the connection, never from headers the
-    // browser sent (they could fake it to dodge the API's rate limits).
-    const headers = Object.entries(req.headers)
-      .filter(([name]) => !CLIENT_IP_HEADERS.includes(name))
-      .flatMap(([name, value]) => (Array.isArray(value) ? value.map((item) => [name, item]) : [[name, value]]))
-    if (req.socket.remoteAddress) headers.push(['x-real-ip', req.socket.remoteAddress.replace(/^::ffff:/, '')])
-    const request = new Request(`http://${req.headers.host}${req.originalUrl ?? req.url}`, {
-      method: req.method,
-      headers,
-      body: ['GET', 'HEAD'].includes(req.method) ? undefined : body,
-    })
-    const response = await handler(request)
-    res.statusCode = response.status
-    response.headers.forEach((value, name) => {
-      if (name !== 'set-cookie') res.setHeader(name, value)
-    })
-    const cookies = response.headers.getSetCookie()
-    if (cookies.length > 0) res.setHeader('Set-Cookie', cookies)
-    res.end(Buffer.from(await response.arrayBuffer()))
+    res.end(JSON.stringify({ message: 'The server hit a problem. Please try again.' }))
   }
+}
+
+async function serveRequest(handler, req, res) {
+  // Same cap as the largest production route (product photo uploads, 60 MB),
+  // so a huge request can't fill the dev server's memory.
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > MAX_DEV_BODY_BYTES) {
+      res.statusCode = 413
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ message: 'That upload is too large.' }))
+      req.destroy()
+      return
+    }
+    chunks.push(chunk)
+  }
+  const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined
+  // The visitor's address comes from the connection, never from headers the
+  // browser sent (they could fake it to dodge the API's rate limits).
+  const headers = Object.entries(req.headers)
+    .filter(([name]) => !CLIENT_IP_HEADERS.includes(name))
+    .flatMap(([name, value]) => (Array.isArray(value) ? value.map((item) => [name, item]) : [[name, value]]))
+  if (req.socket.remoteAddress) headers.push(['x-real-ip', req.socket.remoteAddress.replace(/^::ffff:/, '')])
+  const request = new Request(`http://${req.headers.host}${req.originalUrl ?? req.url}`, {
+    method: req.method,
+    headers,
+    body: ['GET', 'HEAD'].includes(req.method) ? undefined : body,
+  })
+  const response = await handler(request)
+  res.statusCode = response.status
+  response.headers.forEach((value, name) => {
+    if (name !== 'set-cookie') res.setHeader(name, value)
+  })
+  const cookies = response.headers.getSetCookie()
+  if (cookies.length > 0) res.setHeader('Set-Cookie', cookies)
+  res.end(Buffer.from(await response.arrayBuffer()))
+}
+
+function apiServices() {
+  const middleware = serviceMiddleware
   // No return value: Vite would call a returned function as a post-middleware hook.
   const mount = (server) => {
     server.middlewares.use('/api', middleware(handleApiRequest))

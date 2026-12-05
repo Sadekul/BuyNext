@@ -1,6 +1,6 @@
 # Phase 30 contract: security and test-safety bugs (R36, R38, R53, R55–R59, R62, R63, R69)
 
-**Status: planned (2026-12-04).** Asked by the owner ("resolve all of those step by step"). Groups 2 and 3 of [docs/REVIEW_2026-12-04.md](../REVIEW_2026-12-04.md#suggested-order): security, and making sure a test run can never cost money or wipe data.
+**Status: built (2026-12-05).** Asked by the owner ("resolve all of those step by step"). Groups 2 and 3 of [docs/REVIEW_2026-12-04.md](../REVIEW_2026-12-04.md#suggested-order): security, and making sure a test run can never cost money or wipe data.
 
 ## Ground rules (every builder)
 

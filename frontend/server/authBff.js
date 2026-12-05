@@ -66,7 +66,7 @@ export const AUTH_ROUTES = {
 
   async 'POST logout'(request, cookies) {
     // Revoke the tokens on the server too (Laravel), then delete the cookies.
-    await accounts().customer.logout(cookies[CUSTOMER.access], request)
+    await accounts().customer.logout(cookies[CUSTOMER.access], request, cookies[CUSTOMER.refresh])
     return json({ ok: true }, 200, clearedCookies(CUSTOMER))
   },
 

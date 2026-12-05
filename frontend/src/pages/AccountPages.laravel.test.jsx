@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route } from 'react-router'
@@ -8,9 +8,13 @@ import LoginPage from './LoginPage'
 import ForgotPasswordPage from './ForgotPasswordPage'
 import { renderWithProviders } from '../test/renderWithProviders'
 import { mockFetch } from '../test/mockFetch'
+import { forgetSignupPassword, rememberSignupPassword } from '../utils/pendingSignup'
 
 // These screens with BuyNest accounts (VITE_ACCOUNTS_BACKEND=laravel).
 vi.mock('../constants/accounts', () => ({ ACCOUNTS_BACKEND: 'laravel', REAL_ACCOUNTS: true, DEMO_ACCOUNT: null }))
+
+// The remembered sign-up password lives in memory for the whole test file: start every test without it.
+afterEach(() => forgetSignupPassword())
 
 const NADIA = { id: 5, firstName: 'Nadia', lastName: 'Rahman', email: 'nadia@example.com', phone: '+8801712345678', emailVerified: true, role: 'customer' }
 const routes = (
@@ -106,6 +110,59 @@ describe('confirming the email', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm and sign in' }))
     expect(await screen.findByText('Account home')).toBeInTheDocument()
     expect(sent(fetchMock, '/api/auth/verify-email')).toEqual({ email: 'nadia@example.com', code: '123456', remember: true })
+  })
+
+  // Phase 30 (R62): the password chosen at sign-up goes with the code (memory only).
+  describe('the sign-up password (R62)', () => {
+    it('sends the password chosen at sign-up with the code, and keeps it out of storage', async () => {
+      const fetchMock = mockFetch({
+        'POST /api/auth/register': { status: 201, body: { email: 'nadia@example.com', expiresIn: 600, resendIn: 60 } },
+        'POST /api/auth/verify-email': { body: NADIA },
+      })
+      const user = userEvent.setup()
+      renderWithProviders(<RegisterPage />, { route: '/register', path: '/register', extraRoutes: routes })
+      await fillSignUp(user)
+      await user.click(screen.getByRole('button', { name: 'Create account' }))
+      await user.type(await screen.findByLabelText('6-digit code'), '123456')
+      expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
+      expect(JSON.stringify({ ...localStorage })).not.toContain('Secret123')
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain('Secret123')
+      expect(JSON.stringify(window.history.state)).not.toContain('Secret123')
+      await user.click(screen.getByRole('button', { name: 'Confirm and sign in' }))
+      expect(await screen.findByText('Account home')).toBeInTheDocument()
+      expect(sent(fetchMock, '/api/auth/verify-email')).toEqual({ email: 'nadia@example.com', code: '123456', password: 'Secret123', remember: true })
+    })
+
+    it('a changed sign-up (422 on password) says so and links to sign up again', async () => {
+      rememberSignupPassword('nadia@example.com', 'Secret123')
+      mockFetch({ 'POST /api/auth/verify-email': { status: 422, body: { message: 'x', errors: { password: ['This sign-up was changed after you started. Sign up again.'] } } } })
+      const user = userEvent.setup()
+      renderWithProviders(<VerifyEmailPage />, { route: verifyRoute, path: '/verify-email' })
+      await user.type(screen.getByLabelText('6-digit code'), '123456')
+      await user.click(screen.getByRole('button', { name: 'Confirm and sign in' }))
+      expect(await screen.findByText(/This sign-up was changed after you started/)).toBeInTheDocument()
+      expect(screen.getAllByRole('link', { name: 'Sign up again' }).length).toBeGreaterThan(1)
+    })
+
+    it('when the server wants the password and the page has none, a password field appears and is sent', async () => {
+      let attempts = 0
+      const fetchMock = mockFetch({
+        'POST /api/auth/verify-email': () =>
+          ++attempts === 1 ? { status: 422, body: { message: 'x', errors: { password: ['Enter the password you chose when signing up.'] } } } : { body: NADIA },
+      })
+      const user = userEvent.setup()
+      renderWithProviders(<VerifyEmailPage />, { route: verifyRoute, path: '/verify-email', extraRoutes: routes })
+      await user.type(screen.getByLabelText('6-digit code'), '123456')
+      await user.click(screen.getByRole('button', { name: 'Confirm and sign in' }))
+      const field = await screen.findByLabelText('Password you chose when signing up')
+      expect(screen.getByText('Enter the password you chose when signing up.')).toBeInTheDocument()
+      await user.type(field, 'Secret123')
+      await user.click(screen.getByRole('button', { name: 'Confirm and sign in' }))
+      expect(await screen.findByText('Account home')).toBeInTheDocument()
+      const verifyCalls = fetchMock.mock.calls.filter(([url]) => new URL(url).pathname === '/api/auth/verify-email')
+      expect(JSON.parse(verifyCalls[0][1].body).password).toBeUndefined()
+      expect(JSON.parse(verifyCalls[1][1].body)).toMatchObject({ code: '123456', password: 'Secret123' })
+    })
   })
 
   it('sends a new code when asked', async () => {

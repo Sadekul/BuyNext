@@ -4,7 +4,7 @@
 #   ./setup.sh
 #
 # What it does (safe to run again: every step skips what is already done):
-#   1. Finds PHP 8.3+ and Node 22.12+. If the default ones are too old but a newer one is installed
+#   1. Finds PHP 8.4.1+ and Node 22.12+. If the default ones are too old but a newer one is installed
 #      (php8.5, Node through `n`), it links them in .tools/bin, which dev.sh and demo.sh use first.
 #   2. Installs the PHP and JavaScript packages (backend, frontend, admin, e2e).
 #   3. Database: a private MySQL in .tools/mysql on port 3307 (no sudo needed). To use a MySQL you
@@ -14,7 +14,7 @@
 #      (never printed). Existing files are kept. Payments, couriers and SMS stay off until you add keys.
 #   5. Creates the tables and the demo data (demo accounts, and the catalog downloaded once from DummyJSON).
 #
-# Needs: PHP 8.3+ (mbstring, xml, curl, pdo_mysql, sqlite3, bcmath, intl, zip, gd), Composer,
+# Needs: PHP 8.4.1+ (mbstring, xml, curl, pdo_mysql, sqlite3, bcmath, intl, zip, gd), Composer,
 # MySQL 8 (the server program, mysqld), Node 22.12+, and Google Chrome for the browser test suites.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -29,14 +29,14 @@ step() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nSetup stopped: %s\n' "$*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- 1. PHP and Node
-step "PHP 8.3 or newer"
-php_ok() { "$1" -r 'exit(PHP_VERSION_ID >= 80300 ? 0 : 1);' 2>/dev/null; }
+step "PHP 8.4.1 or newer"
+php_ok() { "$1" -r 'exit(PHP_VERSION_ID >= 80401 ? 0 : 1);' 2>/dev/null; }
 PHP=""
-for candidate in php php8.5 php8.4 php8.3; do
+for candidate in php php8.5 php8.4; do
   path="$(command -v "$candidate" 2>/dev/null || true)"
   if [ -n "$path" ] && php_ok "$path"; then PHP="$path"; break; fi
 done
-[ -n "$PHP" ] || fail "PHP 8.3 or newer isn't installed. On Ubuntu: sudo apt install php8.3-cli php8.3-{mbstring,xml,curl,mysql,sqlite3,bcmath,intl,zip,gd}"
+[ -n "$PHP" ] || fail "PHP 8.4.1 or newer isn't installed (the packages need it). On Ubuntu: sudo apt install php8.4-cli php8.4-{mbstring,xml,curl,mysql,sqlite3,bcmath,intl,zip,gd}"
 if [ "$(command -v php)" != "$PHP" ]; then ln -sf "$PHP" "$BIN/php"; echo "Using $PHP (linked as .tools/bin/php; your default php is older)"; fi
 missing=""
 for ext in mbstring xml curl pdo_mysql sqlite3 bcmath intl zip gd; do
@@ -87,6 +87,9 @@ else
   # MySQL's socket file path must fit in 107 characters.
   [ ${#MYSQL_DIR} -le 90 ] || fail "the folder path is too long for MySQL's socket file ($MYSQL_DIR). Clone BuyNest into a shorter path, such as ~/BuyNest."
   mkdir -p "$MYSQL_DIR/bin"
+  # Phase 30 (R58): root has no password here and the socket sits in this folder, so only this account may enter it
+  # (also fixes a folder made by an earlier setup run).
+  chmod 700 "$MYSQL_DIR"
   # A copy, not a link: Ubuntu's AppArmor profile only lets /usr/sbin/mysqld read its usual folders.
   [ -x "$MYSQL_DIR/bin/mysqld" ] || cp "$MYSQLD" "$MYSQL_DIR/bin/mysqld"
   if [ ! -f "$MYSQL_DIR/my.cnf" ]; then
@@ -108,7 +111,7 @@ EOF
     if [ -d "$MSG_DIR" ]; then echo "lc-messages-dir=$MSG_DIR" >> "$MYSQL_DIR/my.cnf"; fi
   fi
   if [ ! -d "$MYSQL_DIR/data/mysql" ]; then
-    echo "Creating the MySQL data folder (root can only connect through the local socket file)…"
+    echo "Creating the MySQL data folder (root has no password: only this computer account can connect, through the socket file in the 700-protected .tools/mysql folder)…"
     "$MYSQL_DIR/bin/mysqld" --defaults-file="$MYSQL_DIR/my.cnf" --initialize-insecure || fail "MySQL could not be initialised; see $MYSQL_DIR/error.log"
   fi
   "$ROOT/dev.sh" start-mysql

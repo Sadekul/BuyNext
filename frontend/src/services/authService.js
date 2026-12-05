@@ -64,9 +64,12 @@ export async function registerCustomer({ firstName, lastName, email, phone, pass
   )
 }
 
-/** POST /api/auth/verify-email { email, code, remember } → the customer, now signed in. */
-export async function verifyEmail({ email, code, remember }, { signal } = {}) {
-  return normalizeUser(await apiClient.post('/api/auth/verify-email', { email, code, remember }, { ...AUTH, signal }))
+/**
+ * POST /api/auth/verify-email { email, code, password?, remember } → the customer, now signed in.
+ * `password` (phase 30, R62): the one chosen at sign-up, so the server knows this is the same sign-up.
+ */
+export async function verifyEmail({ email, code, password, remember }, { signal } = {}) {
+  return normalizeUser(await apiClient.post('/api/auth/verify-email', { email, code, ...(password && { password }), remember }, { ...AUTH, signal }))
 }
 
 /**

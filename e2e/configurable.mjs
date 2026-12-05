@@ -8,7 +8,7 @@
 //
 // Runs against the usual servers (the store on :5173, the API on :8000). Variant stock of the demo products is read at
 // the start and put back at the end; the admin's test product is deleted; the guest order stays (like other suites).
-import { ADMIN_USER, BASE, LARAVEL_URL, adminSignIn, axeViolations, fillEmptyAddress, launch, reporter, sidewaysOverflow, visible, watchErrors } from './lib.mjs'
+import { ADMIN_USER, BASE, LARAVEL_URL, adminSignIn, axeViolations, fillEmptyAddress, forceSmsTestMode, launch, reporter, sidewaysOverflow, visible, watchErrors } from './lib.mjs'
 
 const report = reporter('configurable: products with colours, sizes and configurations (swatches, choices, cart, order, admin)')
 const { log } = report
@@ -36,6 +36,7 @@ const api = async (path, { method = 'GET', token, body, headers = {} } = {}) => 
 
 let owner = null
 let browser = null
+let restoreSms = async () => {}
 const made = { products: [], orders: [] }
 const savedStock = new Map() // `${productId}:${variantId}` → stock
 const admin$ = (path, options = {}) => api(`/api/admin/v1${path}`, { token: owner, ...options })
@@ -54,6 +55,7 @@ try {
     if (!product?.options?.length) throw new Error(`demo product ${id} is not configurable (phase 16 demo migration not run?)`)
     for (const variant of product.variants) savedStock.set(`${id}:${variant.id}`, variant.stock_quantity)
   }
+  restoreSms = await forceSmsTestMode() // phase 30 (R56): no real text from test orders
   browser = await launch()
   await runChecks()
 } catch (error) {
@@ -61,6 +63,7 @@ try {
 } finally {
   await cleanup().catch((error) => log(false, `cleanup failed: ${error.message.split('\n')[0]}`))
   await browser?.close().catch(() => {})
+  await restoreSms().catch(() => {})
   log(errors.length === 0, `no page errors ${JSON.stringify(errors)}`)
   report.done()
 }

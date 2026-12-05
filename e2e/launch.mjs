@@ -407,7 +407,10 @@ try {
     log(await visible(page.getByRole('alert').filter({ hasText: 'Too many wrong codes. Please sign in again.' })), 'the 5th wrong code burns the sign-in: "Too many wrong codes. Please sign in again." (back to the password)')
     log(await page.getByLabel('Password').isVisible(), 'the password field is shown again')
 
-    // The same through the API: after 5 wrong codes even the right code is refused
+    // The same through the API: after 5 wrong codes even the right code is refused.
+    // Phase 30 (R63): 10 wrong codes within an hour lock two-step sign-in for an hour. This account has had 7
+    // so far, so its count starts again here (as if the hour had passed); the lock itself is tested in Phase30SecurityTest.
+    tinker(`Illuminate\\Support\\Facades\\Cache::forget('two_factor:wrong:${owner2.id}');`)
     const challenge = (await api('/api/admin/v1/auth/login', { method: 'POST', body: { email: owner2.email, password: owner2.password } })).body?.data
     log(challenge?.two_factor_required === true && challenge.challenge?.length === 64 && !challenge.tokens, 'API: password only → two_factor_required with a 64-character challenge, no tokens')
     for (let attempt = 1; attempt <= 5; attempt++) await api('/api/admin/v1/auth/two-factor', { method: 'POST', body: { challenge: challenge?.challenge, code: wrongCode(owner2.secret, 10 + attempt) } })

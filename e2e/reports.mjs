@@ -77,7 +77,7 @@ const nextId = (prefix) => `${prefix}${RUN}${(++sequence).toString(36).toUpperCa
 
 /** The API's environment (artisan too): taka, both couriers set up against the stand-ins. */
 const suiteEnv = {
-  ...process.env,
+  ...lib.apiEnv(),
   BUYNEST_CURRENCY: 'BDT',
   STEADFAST_API_KEY: SF.key,
   STEADFAST_SECRET_KEY: SF.secret,
@@ -95,7 +95,7 @@ const suiteEnv = {
   APP_URL: API,
 }
 // Laravel compacts its output when it sees AI_AGENT; tinker's JSON is read below.
-const phpEnv = { ...process.env }
+const phpEnv = { ...suiteEnv }
 delete phpEnv.AI_AGENT
 
 // ---------------------------------------------------------------- Courier stand-ins

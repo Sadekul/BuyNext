@@ -15,6 +15,7 @@
 # couriers can send their parcel updates (webhooks) to your computer; its address is printed below.
 # (SSLCommerz's IPN goes to the store's address and doesn't reach your computer: not needed here, the
 # shopper's return trip and the admin's "Check with SSLCommerz" confirm payments.)
+# With --tunnel the API is public: it then answers only the store (BFF key), and the dev inboxes are off.
 # Ctrl+C stops everything this script started.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -28,7 +29,7 @@ for arg in "$@"; do
   case "$arg" in
     --tunnel) TUNNEL=1 ;;
     --with-steadfast) STEADFAST=1 ;;
-    -h|--help) sed -n 2,16p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,19p "$0"; exit 0 ;;
     *) echo "Unknown option: $arg (use --tunnel and/or --with-steadfast)" >&2; exit 2 ;;
   esac
 done
@@ -88,6 +89,21 @@ SANDBOX_ENV=(
 )
 [ "$STEADFAST" = 1 ] || SANDBOX_ENV+=(STEADFAST_API_KEY= STEADFAST_SECRET_KEY=)
 
+# Phase 30 (R53): with --tunnel the API is on the internet, so it only answers the store (which holds the shared
+# key), the test inboxes are off and errors show no details. The couriers' webhooks stay open
+# (RequireBffKey::DIRECT_PATHS; their own shared secret protects them). The key is read from backend/.env here and
+# handed to the sandbox store too, so both always match; it is never printed.
+STORE_ENV=()
+if [ "$TUNNEL" = 1 ]; then
+  BFF_KEY="$(grep -m1 '^BFF_SHARED_KEY=' "$ROOT/backend/.env" 2>/dev/null | cut -d= -f2- | tr -d '\r"' || true)"
+  if [ -z "$BFF_KEY" ]; then
+    echo "--tunnel needs BFF_SHARED_KEY in backend/.env (run ./setup.sh): without it the open API could not tell the store from a stranger." >&2
+    exit 1
+  fi
+  SANDBOX_ENV+=(BUYNEST_REQUIRE_BFF_KEY=true DEV_MAILBOX=false APP_DEBUG=false "BFF_SHARED_KEY=$BFF_KEY")
+  STORE_ENV=("BUYNEST_BFF_KEY=$BFF_KEY")
+fi
+
 echo "Starting the sandbox API on :$API_PORT (taka, SSLCommerz and Pathao in sandbox)…"
 (cd "$ROOT/backend" && exec env -u AI_AGENT "${SANDBOX_ENV[@]}" \
   PHP_INI_SCAN_DIR=":$ROOT/backend/docker/php-dev" php artisan serve --host=127.0.0.1 --port="$API_PORT" --no-reload \
@@ -96,7 +112,7 @@ PIDS+=($!)
 for _ in $(seq 1 60); do curl -s -o /dev/null -m 2 "http://127.0.0.1:$API_PORT/api/v1/store" && break; sleep 1; done
 
 echo "Starting the sandbox store on :$STORE_PORT…"
-(cd "$ROOT/frontend" && exec env BUYNEST_LARAVEL_URL="http://127.0.0.1:$API_PORT" \
+(cd "$ROOT/frontend" && exec env BUYNEST_LARAVEL_URL="http://127.0.0.1:$API_PORT" ${STORE_ENV[@]+"${STORE_ENV[@]}"} \
   node node_modules/vite/bin/vite.js --port "$STORE_PORT" --strictPort >"$LOG_DIR/store.log" 2>&1) &
 PIDS+=($!)
 for _ in $(seq 1 60); do curl -s -o /dev/null -m 2 "http://localhost:$STORE_PORT/" && break; sleep 1; done

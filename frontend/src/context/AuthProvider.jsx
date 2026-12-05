@@ -175,8 +175,8 @@ function AuthProvider({ children }) {
   }, [])
 
   /** Confirms a new account with the emailed code; the customer is then signed in. */
-  const verifyEmail = useCallback(async ({ email, code, remember }) => {
-    const user = await authService.verifyEmail({ email, code, remember })
+  const verifyEmail = useCallback(async ({ email, code, password, remember }) => {
+    const user = await authService.verifyEmail({ email, code, password, remember })
     setSession({ status: 'authenticated', user, remember, expired: false })
     return user
   }, [])

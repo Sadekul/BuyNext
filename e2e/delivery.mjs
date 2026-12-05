@@ -77,7 +77,7 @@ const taka = (value) => `৳${Number(value).toLocaleString('en-US', { minimumFra
 
 /** The API's environment: also used for the artisan command, so it sees the same store. */
 const suiteEnv = {
-  ...process.env,
+  ...lib.apiEnv(),
   BUYNEST_CURRENCY: 'BDT',
   SSLCOMMERZ_STORE_ID: STORE_ID,
   SSLCOMMERZ_STORE_PASSWORD: STORE_PASSWORD,

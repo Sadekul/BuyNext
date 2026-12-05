@@ -9,7 +9,7 @@ import {
   adminSignIn,
   axeViolations,
   fillEmptyAddress,
-  launch,
+  forceSmsTestMode, launch,
   reporter,
   storefrontSignIn,
   visible,
@@ -39,6 +39,7 @@ const latestMail = async (email) => (await (await fetch(`${LARAVEL_URL}/dev/mail
 // Products anyone can buy one of, with enough stock to spare
 const catalog = (await api('/api/v1/products?per_page=100&available=1')).body.data.filter((product) => product.min_order_quantity === 1 && product.stock_quantity >= 20)
 const [first, second, third] = catalog
+const restoreSms = await forceSmsTestMode() // phase 30 (R56): no real text from test orders
 const browser = await launch()
 const errors = []
 const axe = async (page, name) => {
@@ -233,5 +234,6 @@ log(overview.orders.total >= 3 && overview.orders.by_status.cancelled >= 1, `ove
 await axe(admin, 'overview (real data)')
 
 log(errors.length === 0, `no page errors ${JSON.stringify(errors)}`)
+await restoreSms()
 report.done()
 await browser.close()

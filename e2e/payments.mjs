@@ -331,7 +331,7 @@ try {
   const laravel = start('Laravel API (:8010)', 'php', ['artisan', 'serve', '--host=127.0.0.1', `--port=${API_PORT}`, '--no-reload'], {
     cwd: BACKEND,
     env: {
-      ...process.env,
+      ...lib.apiEnv(),
       STRIPE_SECRET_KEY: SECRET_KEY,
       STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
       STRIPE_API_URL: `http://127.0.0.1:${STRIPE_PORT}`,

@@ -17,6 +17,28 @@ export const BASE = (process.env.BASE_URL ?? 'http://localhost:5173').replace(/\
 export const isProductionBuild = new URL(BASE).port === '4173'
 
 export const LARAVEL = (process.env.E2E_ACCOUNTS ?? 'laravel') === 'laravel'
+/*
+ * Phase 30 (R56): the one list of outside-service settings. A browser suite that starts its own API
+ * (payments, extras, taka, delivery, courier, reports) builds that API's environment with apiEnv(): every
+ * key and address below is blanked first (an empty value given at start wins over backend/.env, the same
+ * trick as ./dev.sh's HIDE_PROVIDER_KEYS, which holds the Bangladesh part of this list), and then the
+ * suite's own local stand-in values go on top. So a key in backend/.env can never reach a real provider.
+ */
+export const PROVIDER_ENV_NAMES = [
+  'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_API_URL',
+  'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_WEBHOOK_ID', 'PAYPAL_API_URL',
+  'SSLCOMMERZ_STORE_ID', 'SSLCOMMERZ_STORE_PASSWORD', 'SSLCOMMERZ_API_URL',
+  'STEADFAST_API_KEY', 'STEADFAST_SECRET_KEY', 'STEADFAST_WEBHOOK_TOKEN', 'STEADFAST_API_URL',
+  'PATHAO_CLIENT_ID', 'PATHAO_CLIENT_SECRET', 'PATHAO_USERNAME', 'PATHAO_PASSWORD', 'PATHAO_STORE_ID', 'PATHAO_WEBHOOK_SECRET', 'PATHAO_API_URL',
+  'SMS_SSL_WIRELESS_API_TOKEN', 'SMS_SSL_WIRELESS_SID', 'SMS_SSL_WIRELESS_API_URL',
+  'SMS_BULKSMSBD_API_KEY', 'SMS_BULKSMSBD_SENDER_ID', 'SMS_BULKSMSBD_API_URL',
+]
+export function apiEnv(extra = {}) {
+  const env = { ...process.env }
+  for (const name of PROVIDER_ENV_NAMES) env[name] = ''
+  return { ...env, ...extra }
+}
+
 export const LARAVEL_URL = (process.env.LARAVEL_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
 
 /*
@@ -206,6 +228,47 @@ export async function fillEmptyAddress(page) {
   }
 }
 
+/** One admin API call with the shared retry for the per-minute limit (429). */
+async function adminCall(path, { method = 'GET', token, body } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch(`${LARAVEL_URL}${path}`, {
+      method,
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+      body: body && JSON.stringify(body),
+    })
+    // Busy test runs can hit the API's per-minute limit: wait as asked, then retry.
+    if (response.status === 429 && attempt < 4) {
+      await new Promise((resolve) => setTimeout(resolve, (Number(response.headers.get('retry-after')) || 5) * 1000))
+      continue
+    }
+    if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}`)
+    return response.json()
+  }
+}
+
+/**
+ * Phase 30 (R56): a suite that places orders must never send a real text. Switches Settings → SMS to the
+ * "test mode (log only)" provider when another one is chosen, and returns the function that puts the chosen
+ * provider back (call it at the end, like the stock restore). A run that is stopped halfway leaves test mode
+ * chosen, which is the safe state; the next run simply starts from it. (A real provider can only be chosen
+ * again while its keys are loaded: in the usual dev store they are hidden, so putting it back then is refused
+ * and a line says so; choose it again in Settings → SMS from ./sandbox.sh.)
+ */
+export async function forceSmsTestMode() {
+  if (!LARAVEL) return async () => {}
+  const token = (await adminCall('/api/admin/v1/auth/login', { method: 'POST', body: { email: ADMIN_USER.email, password: ADMIN_USER.password } })).data.tokens.access_token
+  const chosen = (await adminCall('/api/admin/v1/sms', { token })).data?.settings?.sms_provider
+  if (!chosen || chosen === 'log') return async () => {}
+  await adminCall('/api/admin/v1/sms/settings', { method: 'PUT', token, body: { sms_provider: 'log' } })
+  return async () => {
+    try {
+      await adminCall('/api/admin/v1/sms/settings', { method: 'PUT', token, body: { sms_provider: chosen } })
+    } catch (error) {
+      console.log(`(SMS provider "${chosen}" could not be chosen again (${error.message}): it stays on test mode)`)
+    }
+  }
+}
+
 /**
  * Real-shop test runs place real orders, which use up stock (a product with a
  * minimum order of 48 loses 48 units per run). Records every product's stock
@@ -213,22 +276,9 @@ export async function fillEmptyAddress(page) {
  */
 export async function preserveStock() {
   if (!LARAVEL) return async () => 0
-  const call = async (path, { method = 'GET', token, body } = {}) => {
-    for (let attempt = 1; ; attempt++) {
-      const response = await fetch(`${LARAVEL_URL}${path}`, {
-        method,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
-        body: body && JSON.stringify(body),
-      })
-      // Busy test runs can hit the API's per-minute limit: wait as asked, then retry.
-      if (response.status === 429 && attempt < 4) {
-        await new Promise((resolve) => setTimeout(resolve, (Number(response.headers.get('retry-after')) || 5) * 1000))
-        continue
-      }
-      if (!response.ok) throw new Error(`preserveStock: ${method} ${path} answered ${response.status}`)
-      return response.json()
-    }
-  }
+  // Phase 30 (R56): every suite that counts its test orders' stock also forces SMS to test mode (put back below).
+  const restoreSms = await forceSmsTestMode()
+  const call = adminCall
   const token = (await call('/api/admin/v1/auth/login', { method: 'POST', body: { email: ADMIN_USER.email, password: ADMIN_USER.password } })).data.tokens.access_token
   const stockLevels = async () => {
     const levels = new Map()
@@ -240,6 +290,7 @@ export async function preserveStock() {
   }
   const before = await stockLevels()
   return async () => {
+    await restoreSms()
     let restored = 0
     for (const [id, stock] of await stockLevels()) {
       if (before.has(id) && before.get(id) !== stock) {

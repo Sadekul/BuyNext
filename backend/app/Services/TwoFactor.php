@@ -9,6 +9,7 @@ use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -36,6 +37,11 @@ class TwoFactor
     public const CHALLENGE_MINUTES = 5;
 
     public const CHALLENGE_ATTEMPTS = 5;
+
+    /** Phase 30 (R63): wrong codes per staff member over a rolling hour, and the lock that follows. */
+    public const MAX_WRONG_PER_HOUR = 10;
+
+    public const LOCK_MINUTES = 60;
 
     private const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -138,6 +144,36 @@ class TwoFactor
 
             return true;
         });
+    }
+
+    /*
+     * Guessing limit (phase 30, R63): counted per staff member, across every sign-in challenge.
+     */
+
+    /** Minutes left of the lock (0 = not locked). */
+    public function lockedMinutes(Admin $admin): int
+    {
+        $until = Cache::get("two_factor:lock:{$admin->id}");
+
+        return is_int($until) && $until > now()->getTimestamp() ? (int) ceil(($until - now()->getTimestamp()) / 60) : 0;
+    }
+
+    /** Counts a wrong sign-in code. Returns true when this one started a lock (so the caller reports it once). */
+    public function countWrongCode(Admin $admin): bool
+    {
+        $key = "two_factor:wrong:{$admin->id}";
+        $now = now()->getTimestamp();
+        $times = array_values(array_filter((array) Cache::get($key, []), fn ($t) => is_int($t) && $t > $now - 3600));
+        $times[] = $now;
+        Cache::put($key, $times, 3600);
+
+        if (count($times) < self::MAX_WRONG_PER_HOUR || $this->lockedMinutes($admin) > 0) {
+            return false;
+        }
+        Cache::put("two_factor:lock:{$admin->id}", $now + self::LOCK_MINUTES * 60, self::LOCK_MINUTES * 60);
+        Cache::forget($key);
+
+        return true;
     }
 
     /*

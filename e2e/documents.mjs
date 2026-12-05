@@ -9,7 +9,7 @@ import {
   adminSignIn,
   axeViolations,
   fillEmptyAddress,
-  launch,
+  forceSmsTestMode, launch,
   reporter,
   storefrontSignIn,
   visible,
@@ -41,6 +41,7 @@ const stockOf = async (id) => (await api(`/api/v1/products/${id}`)).body.data.st
 const product = (await api('/api/v1/products?per_page=100&available=1&sort=price&direction=asc')).body.data.find(
   (item) => item.min_order_quantity === 1 && item.stock_quantity >= 20 && Number(item.sale_price) > 10 && Number(item.sale_price) < 20,
 )
+const restoreSms = await forceSmsTestMode() // phase 30 (R56): no real text from test orders
 const browser = await launch()
 const errors = []
 const axe = async (page, name) => {
@@ -223,5 +224,6 @@ const after = (await api(`/api/admin/v1/coupons?search=${code}`, { token })).bod
 log(after && after.is_active === false, 'a coupon that was used is disabled instead of deleted (keeps the history)')
 
 log(errors.length === 0, `no page errors ${JSON.stringify(errors)}`)
+await restoreSms()
 report.done()
 await browser.close()

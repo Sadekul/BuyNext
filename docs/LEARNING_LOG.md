@@ -474,3 +474,15 @@
 - A permission check belongs on the action, not the screen: "change status" could record payments because the API checked only the screen's permission
 - On a host where the disk is wiped at each deploy, list every folder the app writes to and make sure each one is on the saved volume
 - A test that fails only when the computer is busy is still worth a second look: rerun it alone, and check whether the change touched it, before calling it slow
+
+## Phase 30: security and test-safety bug fixes (2026-12-05)
+
+- An email code proves you own the inbox, not that you are the person who started the sign-up: when two people sign up with the same email, the confirmation must also show which sign-up it is (the password chosen then), or the last one to sign up wins the account
+- A limit per attempt isn't a limit: 5 tries per code sounds safe, but a new code every minute gives a patient guesser thousands of tries a day. Count wrong answers per person over time (an hour for staff, a day for customers)
+- A lock should look like every other "no": a locked password reset still answers "code sent", so the lock tells a guesser nothing about whether the email exists
+- Signing out has to work even when the session has quietly expired: renew once, then sign out, or the server-side session stays alive
+- One bad request must never stop a server: catch the error, answer a plain 500, and write the details where only the developer sees them
+- Tests should not depend on the computer they run on: pin every setting they rely on (`force="true"` in `phpunit.xml`), and make any request nobody faked fail loudly instead of reaching the internet
+- "Local only" folders need local-only permissions: a database socket with no password is only private if its folder is (`chmod 700`)
+- Ignore patterns, not names: `.env.*` catches the next copy someone makes, a list of three names doesn't
+- A new safety limit can trip old tests: the launch suite's test Owner had always typed 12 wrong codes in a row, which the new 10-an-hour lock rightly stopped. When an old test fails after a new rule, first ask whether the rule or the test is wrong; here the rule was right, so the test resets the count between its parts (and the full run, not the unit tests, is what caught it)

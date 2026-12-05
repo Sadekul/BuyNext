@@ -389,7 +389,7 @@ try {
   const laravel = start(`Laravel API (:${API_PORT})`, 'php', ['artisan', 'serve', '--host=127.0.0.1', `--port=${API_PORT}`, '--no-reload'], {
     cwd: BACKEND,
     env: {
-      ...process.env,
+      ...lib.apiEnv(),
       PAYPAL_CLIENT_ID: CLIENT_ID,
       PAYPAL_CLIENT_SECRET: CLIENT_SECRET,
       PAYPAL_MODE: 'sandbox',

@@ -138,8 +138,18 @@ function sessionApi(prefix, account, toProfile) {
       const result = await laravel(`${prefix}/auth/refresh`, { method: 'POST', request, body: { refresh_token: refreshToken } })
       return result.status === 200 ? { ok: true, tokens: tokensOf(result.data.data.tokens) } : failed(result)
     },
-    async logout(token, request) {
-      if (token) await laravel(`${prefix}/auth/logout`, { method: 'POST', token, request })
+    /*
+     * Phase 30 (R38): the API's logout needs a valid access token, which expires after an hour. On a 401, renew
+     * once with the refresh token and log out with the new access token, so the session really ends on the server.
+     */
+    async logout(token, request, refreshToken) {
+      const result = token ? await laravel(`${prefix}/auth/logout`, { method: 'POST', token, request }) : { status: 401 }
+      if (result.status === 401 && refreshToken) {
+        const renewed = await laravel(`${prefix}/auth/refresh`, { method: 'POST', request, body: { refresh_token: refreshToken } })
+        if (renewed.status === 200 && renewed.data?.data?.tokens?.access_token) {
+          await laravel(`${prefix}/auth/logout`, { method: 'POST', token: renewed.data.data.tokens.access_token, request })
+        }
+      }
       return { ok: true }
     },
   }
@@ -185,7 +195,8 @@ export const laravelAccounts = {
       const result = await laravel('/api/v1/auth/verify-email', {
         method: 'POST',
         request,
-        body: { email: str(body.email), code: str(body.code), remember },
+        // Phase 30 (R62): the password chosen at sign-up proves this is the same sign-up; never logged.
+        body: { email: str(body.email), code: str(body.code), ...(str(body.password) && { password: str(body.password) }), remember },
       })
       return signedIn(result, 'customer', customerProfile)
     },

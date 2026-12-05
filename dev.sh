@@ -53,6 +53,8 @@ echo "API:   http://127.0.0.1:8000   (test inbox: http://127.0.0.1:8000/dev/mail
 # The Bangladesh providers' keys are hidden from this store (an empty value given here wins over
 # backend/.env): keys you add for ./sandbox.sh are used only there, so development and the browser
 # test runs never reach SSLCommerz, a courier or an SMS provider by accident (docs/SANDBOX.md).
+# Phase 30 (R56): the browser suites that start their own API blank a longer list (also Stripe, PayPal and the
+# *_API_URL addresses): e2e/lib.mjs, apiEnv(). Keep both lists in step when a provider is added.
 HIDE_PROVIDER_KEYS=(
   SSLCOMMERZ_STORE_ID= SSLCOMMERZ_STORE_PASSWORD=
   STEADFAST_API_KEY= STEADFAST_SECRET_KEY= STEADFAST_WEBHOOK_TOKEN=

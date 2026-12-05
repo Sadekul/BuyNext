@@ -66,7 +66,7 @@ const md5 = (text) => createHash('md5').update(text).digest('hex')
 
 /** The API's environment: also used for the artisan commands, so they see the same store. */
 const suiteEnv = {
-  ...process.env,
+  ...lib.apiEnv(),
   BUYNEST_CURRENCY: 'BDT',
   SSLCOMMERZ_STORE_ID: STORE_ID,
   SSLCOMMERZ_STORE_PASSWORD: STORE_PASSWORD,

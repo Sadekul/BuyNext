@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
 use App\Models\AdminTwoFactorChallenge;
+use App\Services\AdminNotifications;
 use App\Services\Audit;
 use App\Services\TokenPairs;
 use App\Services\TwoFactor;
@@ -97,6 +98,12 @@ class AdminAuthController extends Controller
                 return [null, ['challenge' => $expired]];
             }
 
+            // Phase 30 (R63): locked after too many wrong codes, whatever the code (even a right one or a recovery code).
+            $minutes = $this->twoFactor->lockedMinutes($admin);
+            if ($minutes > 0) {
+                return [null, [($useRecovery ? 'recovery_code' : 'code') => "Too many wrong codes. Try again in {$minutes} ".($minutes === 1 ? 'minute' : 'minutes').'.']];
+            }
+
             $ok = $useRecovery
                 ? $this->twoFactor->useRecoveryCode($admin, $data['recovery_code'])
                 : $this->twoFactor->verifyCode($admin, $data['code']);
@@ -106,6 +113,7 @@ class AdminAuthController extends Controller
                 return [$admin, null];
             }
 
+            $locked = $this->twoFactor->countWrongCode($admin);
             $challenge->increment('attempts');
             $burned = $challenge->attempts >= TwoFactor::CHALLENGE_ATTEMPTS;
             if ($burned) {
@@ -113,6 +121,13 @@ class AdminAuthController extends Controller
             }
             $this->audit->record('admin.two_factor_failed', "Wrong two-step code for {$admin->email}".($burned ? '; sign-in attempt ended.' : '.'),
                 'admin', $admin->id, anonymous: true);
+            if ($locked) {
+                $this->audit->record('admin.two_factor_locked', "Two-step sign-in locked for {$admin->email} for an hour after ".TwoFactor::MAX_WRONG_PER_HOUR.' wrong codes.',
+                    'admin', $admin->id, anonymous: true);
+                app(AdminNotifications::class)->notify('two_factor_locked', "two_factor:{$admin->id}", "Many wrong sign-in codes for {$admin->name}",
+                    "{$admin->email} had ".TwoFactor::MAX_WRONG_PER_HOUR.' wrong two-step codes within an hour. Two-step sign-in for this account is locked for an hour.',
+                    '/admins');
+            }
 
             return [null, match (true) {
                 $burned => ['challenge' => 'Too many wrong codes. Please sign in again.'],

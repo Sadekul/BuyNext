@@ -43,13 +43,29 @@ class CustomerAuthController extends Controller
             ]);
         }
 
-        // An abandoned sign-up for this email (never confirmed, never used) is replaced:
-        // whoever can read the inbox decides which details and password the account gets.
+        // An abandoned sign-up for this email (never confirmed, never used) is replaced.
+        // Phase 30 (R62): not while its code was sent a moment ago (the wait applies), and a replaced
+        // sign-up is marked and loses every live code, so confirming it needs the password written last.
+        $replacing = $customer !== null;
+        if ($replacing) {
+            $wait = $this->codes->secondsUntilResend($customer->email, OneTimeCode::VERIFY_EMAIL);
+            if ($wait > 0) {
+                throw ValidationException::withMessages([
+                    'email' => __('Wait :seconds seconds before signing up again with this email.', ['seconds' => $wait]),
+                ]);
+            }
+        }
         $customer ??= new Customer;
         $customer->fill(collect($data)->only(['first_name', 'last_name', 'email', 'phone', 'password'])->all());
         // Phase 13: the language the shopper signed up in (an explicit en/bn Accept-Language), for later emails.
         $customer->locale = Locale::requested($request) ?? $customer->locale;
+        if ($replacing) {
+            $customer->signup_replaced_at = now();
+        }
         $customer->save();
+        if ($replacing) {
+            OneTimeCode::where('email', $customer->email)->where('purpose', OneTimeCode::VERIFY_EMAIL)->delete();
+        }
 
         $resendIn = $this->codes->send($customer->email, OneTimeCode::VERIFY_EMAIL, $customer->first_name);
 
@@ -66,14 +82,27 @@ class CustomerAuthController extends Controller
             'email' => ['required', 'string', 'email', 'max:190'],
             'code' => ['required', 'string', 'regex:/^\d{6}$/'],
             'remember' => ['sometimes', 'boolean'],
+            // Phase 30 (R62): the password chosen when signing up; required once the sign-up was replaced.
+            'password' => ['sometimes', 'nullable', 'string', 'max:128'],
         ], ['code.regex' => __('Enter the 6-digit code from the email.')]);
 
         $customer = Customer::where('email', OneTimeCodes::normalize($data['email']))->first();
+        // Checked before the code is used up, so a refused password doesn't burn the code.
+        if ($customer && ! $customer->hasVerifiedEmail()) {
+            $given = $data['password'] ?? null;
+            if (filled($given) && ! Hash::check($given, $customer->password)) {
+                throw ValidationException::withMessages(['password' => __('This sign-up was changed after you started. Sign up again.')]);
+            }
+            if (blank($given) && $customer->signup_replaced_at !== null) {
+                throw ValidationException::withMessages(['password' => __('Enter the password you chose when signing up.')]);
+            }
+        }
         $this->checkCode($data['email'], OneTimeCode::VERIFY_EMAIL, $data['code'], $customer !== null);
 
         $firstVerification = ! $customer->hasVerifiedEmail();
         if ($firstVerification) {
             $customer->email_verified_at = now();
+            $customer->signup_replaced_at = null;
         }
         if (! $customer->is_active) {
             return $this->disabled();
@@ -196,6 +225,7 @@ class CustomerAuthController extends Controller
         // Reading the code proves they own the inbox.
         $firstVerification = $customer->email_verified_at === null;
         $customer->email_verified_at ??= now();
+        $customer->signup_replaced_at = null;
         $customer->save();
         if ($firstVerification) {
             app(RewardPoints::class)->signup($customer); // phase 11: once per account

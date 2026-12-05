@@ -7,7 +7,7 @@ import {
   LARAVEL_URL,
   adminSignIn,
   axeViolations,
-  launch,
+  forceSmsTestMode, launch,
   reporter,
   sidewaysOverflow,
   visible,
@@ -42,6 +42,7 @@ if (homeBefore.hero_mode !== 'banner') {
   await api('/api/admin/v1/home', { method: 'PUT', token: owner, body: { hero_mode: 'banner', hero: homeBefore.hero, banners: homeBefore.banners, slides: homeBefore.slides, slider: homeBefore.slider, featured_product_ids: homeBefore.featured_product_ids } })
 }
 
+const restoreSms = await forceSmsTestMode() // phase 30 (R56): no real text from test orders
 const browser = await launch()
 const errors = []
 const axe = async (page, name) => {
@@ -194,5 +195,6 @@ try {
 }
 
 log(errors.length === 0, `no page errors ${JSON.stringify(errors)}`)
+await restoreSms()
 report.done()
 await browser.close()

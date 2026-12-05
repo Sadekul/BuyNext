@@ -6,7 +6,7 @@ import {
   axeViolations,
   fillEmptyAddress,
   headerCounts,
-  launch,
+  forceSmsTestMode, launch,
   reporter,
   sidewaysOverflow,
   storefrontSignIn,
@@ -16,6 +16,7 @@ import {
 
 const report = reporter('storefront')
 const { log } = report
+const restoreSms = await forceSmsTestMode() // phase 30 (R56): no real text from test orders
 const browser = await launch()
 const errors = []
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, bypassCSP: true })
@@ -174,5 +175,6 @@ await page.getByRole('button', { name: 'Open menu' }).click()
 log(await visible(page.getByRole('navigation', { name: 'Mobile main' })), '390px: menu opens')
 
 log(errors.length === 0, `no page errors ${JSON.stringify(errors)}`)
+await restoreSms()
 report.done()
 await browser.close()

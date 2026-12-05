@@ -652,6 +652,36 @@ Problems found while checking, and what was done:
 
 Checks: backend 848 (22 new; Pint clean); frontend 1,326 unit tests (1 new proxy test); admin 374 (14 new); browser checks on the dev server 2,602 passed (+5 `sms` failures above; 95 / 95 alone after the fix), on the production build 2,631 passed, 0 failed (32 suites; `laravel` runs only on dev). The production run was stopped for the night after 28 suites (2,489 passed); the next day `security` (cut off when stopped), `bugfixes`, `motion` and `admin` were run with the same stock put-back (142 passed).
 
+## Phase 30 (security and test-safety bug fixes, README B36) — 2026-12-05
+
+Asked by the owner ("resolve all of those step by step"): groups 2 and 3 of [REVIEW_2026-12-04.md](REVIEW_2026-12-04.md); contract: [backend/PHASE30_CONTRACT.md](backend/PHASE30_CONTRACT.md). Three agents, all on the Sonnet model (the owner asked to cut the cost of helper agents): builder A (backend), builder B (storefront and sign-in service), builder C (scripts, browser-suite helpers, git ignore). Every code fix began with a test that failed.
+
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| R53 | High | `./sandbox.sh --tunnel` put the local API, its test inboxes and error details on the internet | With `--tunnel` the API answers only the store (shared key, read from `backend/.env` and never printed; the tunnel refuses to open without it), `DEV_MAILBOX` and `APP_DEBUG` are off; `/dev/sms` follows the same switch as `/dev/mailbox`; a warning box in `docs/SANDBOX.md` |
+| R62 | Medium | Someone could take over a new account by signing up again with the same email while its owner was confirming | Signing up again replaces the old codes and marks the sign-up; confirming needs the password chosen at sign-up (the store sends it from memory only); within the resend wait a second sign-up is refused |
+| R63 | Medium | Staff two-step codes could be guessed once the password was known (5 tries per challenge, unlimited challenges) | 10 wrong codes per staff member in a rolling hour lock two-step sign-in for an hour (right codes and recovery codes too); one audit entry and one notification for the Owners per lock |
+| R36 | Medium | A broken `buynest_lang` cookie broke sign-in and shop requests, and one failing request could stop the store's server | The guarded cookie reader; the store server answers a plain 500 for any failing request, writes the details to its own console, and keeps going |
+| R38 | Medium | Signing out after an hour left the session alive on the server | When the API refuses the sign-out (401) and a refresh cookie exists: renew once, then sign out; cookies cleared in every case (customers and staff) |
+| R69 | Low–Medium | Customer email codes (password reset, sign-up, email change) could be guessed slowly, a new code every minute | 20 wrong codes per email and purpose in 24 hours: no new codes and every code refused for 6 hours; the answers look the same as always |
+| R56 | Medium | Browser suites that start their own API didn't hide the provider keys | One `apiEnv()` in `e2e/lib.mjs` blanks every provider key (six suites use it); every suite that places orders puts SMS in test mode and back |
+| R57 | Medium | Backend tests depended on the local `.env` (currency, keys) and could reach the internet | Every `phpunit.xml` value pinned with `force="true"` (currency USD, provider keys empty, `DEV_MAILBOX` on); `Http::preventStrayRequests()` for every test; a test checks the pins |
+| R55 | Low | `setup.sh` accepted a PHP too old for the packages | PHP 8.4.1 or newer (`setup.sh`, README, `composer.json`; the lock file's fingerprint and PHP note updated to match, no package changed) |
+| R58 | Low | The private MySQL socket (root, no password) was open to every account on the computer | `setup.sh` makes `.tools/mysql` private (`chmod 700`), also for an existing folder; this computer's folder was fixed too |
+| R59 | Low | `backend/.gitignore` ignored only three `.env` names | `.env`, `.env.*`, `!.env.example` |
+
+Problems found while checking, and what was done:
+
+- **New sign-up messages had no Bangla in the API** (`backend/lang/bn.json`): added as drafts, with the two new screen texts, in [I18N.md](I18N.md#sign-up-confirmation-phase-30-please-review) for the owner's review.
+- **The store server's new error catch threw the error away**: it now writes it to the server's console (path without the query string), so a crash in a browser run can still be traced.
+- **`composer validate` failed after the PHP version change** (the lock file's fingerprint): Composer won't refresh it offline, so the fingerprint was recomputed the way Composer does and the lock's PHP note set to `^8.4.1`; only those two lines changed, and `composer validate` passes.
+- **The dev browser run failed 2 checks in `launch`** (2,617 passed): its test Owner types 7 wrong codes on screen (a wrong code, a used recovery code, 5 to end a sign-in) and then 5 more through the API, so the new R63 lock started at the 10th, every later code was refused with "Try again in 60 minutes" (the burned-challenge check got a `code` error instead of a `challenge` one) and the rest of the two-step section stopped. The lock was right; the suite now clears this account's wrong-code count before the API checks (as if the hour had passed) and the lock stays tested in `Phase30SecurityTest`. The test Owner's leftover lock was removed. `launch` alone afterwards: 158 passed, 0 failed (19 more checks than before, the rest of the two-step section); its orders used only its own test lamp, so no stock to put back.
+- **`/dev/sms` behind the switch broke older SMS tests** until `DEV_MAILBOX=true` was pinned in `phpunit.xml` (builder C found it, builder A pinned it).
+- **Choices:** no email to the staff member on a lock (the project has no security-email pattern yet; the Owners get a notification); the staff lock counts only sign-in codes (turning on/off two-step keeps its own per-challenge limit); one unread lock notification per staff member at a time; a wrong password at confirmation leaves the code usable.
+- **Known limits:** the wrong-code counters are kept in the cache, so the live site needs a shared cache store (database or Redis, not `array`; the default `database` store is fine); the counters are read and written in two steps, so many guesses sent at the very same moment may count a few short (the request rate limits still apply). Builder C's attempt to edit a file outside its part (`DevSmsController.php`) was refused by the permission check and not done by anyone else; it isn't needed (with the switch off the route doesn't exist).
+
+Checks: backend 860 (13 new; Pint clean; `composer validate` OK); frontend 1,341 unit tests (15 new); admin 374; browser checks on the dev server 2,638 passed, 0 failed (33 suites, with `launch` rerun alone after the fix above), on the production build 2,631 passed, 0 failed (32 suites).
+
 ## Known limits (by design, documented)
 
 - In the DummyJSON demo mode, orders, payment, and stock are still simulated in the browser.

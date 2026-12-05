@@ -18,7 +18,8 @@ if (app()->environment('local') && config('buynest.dev_mailbox')) {
 }
 
 // Phase 20: the dev SMS inbox (local development and tests only; the controller checks again).
-if (app()->environment('local', 'testing')) {
+// Phase 30 (R53): behind the same DEV_MAILBOX switch as /dev/mailbox.
+if (app()->environment('local', 'testing') && config('buynest.dev_mailbox')) {
     Route::prefix('dev/sms')->controller(DevSmsController::class)->group(function () {
         Route::get('/', 'index')->name('dev.sms');
         Route::get('latest', 'latest');

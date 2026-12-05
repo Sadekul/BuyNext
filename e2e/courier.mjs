@@ -69,7 +69,7 @@ const nextId = (prefix) => `${prefix}${RUN}${(++sequence).toString(36).toUpperCa
 
 /** The API's environment: also used for the artisan command, so it sees the same couriers. */
 const suiteEnv = {
-  ...process.env,
+  ...lib.apiEnv(),
   BUYNEST_CURRENCY: 'BDT',
   STEADFAST_API_KEY: SF.key,
   STEADFAST_SECRET_KEY: SF.secret,

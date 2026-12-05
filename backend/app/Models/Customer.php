@@ -32,6 +32,7 @@ class Customer extends Authenticatable
             'is_active' => 'boolean',
             'reward_points' => 'integer', // phase 11: the reward point balance (changed only by App\Services\RewardPoints)
             'wishlist_shared_at' => 'datetime', // phase 11
+            'signup_replaced_at' => 'datetime', // phase 30 (R62)
             'password' => 'hashed',
         ];
     }

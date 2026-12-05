@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { LuCircleCheck, LuTicket } from 'react-icons/lu'
 import FormField, { CheckboxField } from '../components/forms/FormField'
 import Button from '../components/ui/Button'
+import { rememberSignupPassword } from '../utils/pendingSignup'
 import { registerCustomer, registerDemoCustomer } from '../services/authService'
 import { REAL_ACCOUNTS } from '../constants/accounts'
 import { ROUTES } from '../constants/routes'
@@ -51,6 +52,8 @@ function RegisterPage() {
     mutationFn: REAL_ACCOUNTS ? registerCustomer : registerDemoCustomer,
     onSuccess: (result, submitted) => {
       if (!REAL_ACCOUNTS) return // the demo shows its own result below
+      // Phase 30 (R62): kept in memory for the confirmation screen (never in storage).
+      rememberSignupPassword(result.email ?? submitted.email.trim(), submitted.password)
       navigate(ROUTES.verifyEmail, { state: { email: result.email ?? submitted.email.trim(), resendIn: result.resendIn, from: location.state?.from } })
     },
     onError: (error) => setServerErrors(error.fieldErrors ?? {}),

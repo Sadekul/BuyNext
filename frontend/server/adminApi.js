@@ -763,7 +763,7 @@ const SESSION_ROUTES = {
   },
 
   async 'POST logout'(request, cookies) {
-    await accounts().admin.logout(cookies[ADMIN.access], request)
+    await accounts().admin.logout(cookies[ADMIN.access], request, cookies[ADMIN.refresh])
     return json({ ok: true }, 200, clearedCookies(ADMIN))
   },
 

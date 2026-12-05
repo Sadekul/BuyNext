@@ -10,19 +10,16 @@
  * exactly like the storefront does. Admin calls (/api/admin/…) stay English.
  */
 
+import { readCookies } from './http.js'
+
 export const LANGUAGE_COOKIE = 'buynest_lang'
 
 /** 'en' | 'bn' from the request's cookie, or null when the shopper never chose. */
 export function requestLanguage(request) {
-  const header = request?.headers?.get?.('cookie') ?? ''
-  for (const part of header.split(';')) {
-    const index = part.indexOf('=')
-    if (index > 0 && part.slice(0, index).trim() === LANGUAGE_COOKIE) {
-      const value = decodeURIComponent(part.slice(index + 1).trim()).toLowerCase()
-      return value === 'bn' || value === 'en' ? value : null
-    }
-  }
-  return null
+  // Phase 30 (R36): the guarded reader from http.js (an undecodable value like "%" never throws).
+  if (!request?.headers?.get) return null
+  const value = String(readCookies(request)[LANGUAGE_COOKIE] ?? '').toLowerCase()
+  return value === 'bn' || value === 'en' ? value : null
 }
 
 /**

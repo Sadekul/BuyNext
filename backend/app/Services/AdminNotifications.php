@@ -35,6 +35,8 @@ class AdminNotifications
         'courier_update' => ['warning', 'orders.view'],
         // Phase 25: the daily sales email could not be sent (subject "daily_summary:<date>").
         'daily_summary_failed' => ['critical', 'reports.view'],
+        // Phase 30 (R63): ten wrong two-step codes for one staff member in an hour (subject "two_factor:<admin id>"); for Owners.
+        'two_factor_locked' => ['critical', 'admins.manage'],
     ];
 
     /** Returns the new notification, or null when an unread one for the same subject exists. */

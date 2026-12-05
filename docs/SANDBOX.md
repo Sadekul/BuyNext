@@ -22,6 +22,12 @@ BuyNest's payment, courier and SMS connections were built from the providers' pu
 
 ## Before each session
 
+> **Warning: `--tunnel` puts your sandbox API on the internet.**
+> - **What is exposed:** anyone who learns the `….trycloudflare.com` address can reach the API. Since phase 30 it then answers only the store (the shared BFF key), the dev inboxes (`/dev/mailbox`, `/dev/sms`) are switched off and error details are hidden. The couriers' webhook addresses stay open on purpose (their own secret protects them).
+> - **The demo passwords are public** (they are in the README), and the sandbox shares the usual database: do not leave a tunnel open with the demo accounts or real customer data behind it.
+> - **Stop the tunnel when you are done** (Ctrl+C in the `./sandbox.sh` terminal). The address changes every time.
+> - It needs `BFF_SHARED_KEY` in `backend/.env` (`./setup.sh` makes it); without it the script refuses to open the tunnel.
+
 1. Start the usual store as always: `./dev.sh` (and leave it running).
 2. Add or change the provider's keys in `backend/.env` (each section below lists them).
 3. In a second terminal: `./sandbox.sh`, or `./sandbox.sh --tunnel` for couriers (see Pathao below).

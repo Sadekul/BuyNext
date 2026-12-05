@@ -1,8 +1,9 @@
 // Robustness and security: tampered browser data, edge cases, and (on the production build) the CSP.
-import { BASE, LARAVEL, SHOPPER, fillEmptyAddress, isProductionBuild, launch, reporter, storefrontSignIn, visible, watchErrors } from './lib.mjs'
+import { BASE, LARAVEL, SHOPPER, fillEmptyAddress, isProductionBuild, forceSmsTestMode, launch, reporter, storefrontSignIn, visible, watchErrors } from './lib.mjs'
 
 const report = reporter('security and robustness')
 const { log } = report
+const restoreSms = await forceSmsTestMode() // phase 30 (R56): no real text from test orders
 const browser = await launch()
 const errors = []
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
@@ -114,5 +115,6 @@ if (isProductionBuild) {
 }
 
 log(errors.length === 0, `no page errors ${JSON.stringify(errors)}`)
+await restoreSms()
 report.done()
 await browser.close()
